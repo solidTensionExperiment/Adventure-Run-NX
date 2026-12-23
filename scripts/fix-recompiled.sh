@@ -491,72 +491,64 @@ pad_check '^        if (bar_pad_label(rdram, ctx, 0x[0-9]*)) return;$' 16 "butto
 pad_check '^        ctx->r24 = (int32_t)bar_pedal_pattern(' 1 "stick is not the pedals" "0x83101864: lw \$t8, -0x32C0(\$t8)"
 pad_check '^        bar_picture_loaded(rdram, (unsigned)ctx->r2);$' 1 "controller picture" "uvParseBlit ... _uvParseUVBT(rdram, ctx);"
 
-# (M) The Switch build's Resolution row in both options pages: src/main/bar_resolution.cpp explains it;
-# its hooks do nothing on other platforms. In the selection (menus) and pause modules:
-#   * tables  top of each module's entry point: the longer item list
+# (M) The Switch build's own rows and pages in the game's menus: src/main/bar_menus.cpp explains them; its hooks do
+# nothing on other platforms. Almost all of it is data in the two modules, put there when they have been loaded. Only the
+# options page of the menus knows its rows by number. In the selection (menus) and pause modules:
+#   * loaded  top of each module's entry point
 #   * open    top and return of func_selection_004078D4, which shows Cheats by its row number
-#   * step    top of the Display row's action, func_selection_00403E54 / func_pause_0040244C
-#   * draw    top and return of the value drawing, func_selection_0040705C / func_pause_0040197C
-#   * flags   the same, where Map's flag has been set (L_83C072A8 / L_82F01C78)
-#   * value   the same, at the end of the loop over the values (L_83C074FC / L_82F01F98): the index is
-#             $s3 / $s4, x is $s4 / $s6, y is $s2 / $s3 and the row height is on the stack
-res_functions="__entrypoint_func_selection_400000
+#   * draw    top and return of the value drawing, func_selection_0040705C
+#   * flags   the same, where Map's flag has been set (L_83C072A8)
+#   * value   the same, at the end of the loop over the values (L_83C074FC): the index is $s3, y is $s2 and the row
+#             height is on the stack
+menus_functions="__entrypoint_func_selection_400000
 __entrypoint_func_pause_400000
 func_selection_004078D4
-func_selection_00403E54
-func_pause_0040244C
-func_selection_0040705C
-func_pause_0040197C"
-res_pattern="$(printf '%s\n' "$res_functions" | sed 's/.*/RECOMP_FUNC void &(/')"
-for f in $(grep -lF -- "$res_pattern" "$RF"/*.c); do
-    if ! grep -q 'BAR RESOLUTION:' "$f"; then
+func_selection_0040705C"
+menus_pattern="$(printf '%s\n' "$menus_functions" | sed 's/.*/RECOMP_FUNC void &(/')"
+for f in $(grep -lF -- "$menus_pattern" "$RF"/*.c); do
+    if ! grep -q 'BAR MENUS:' "$f"; then
         awk '
             function hook(what, decl, code) {
-                print "    { /* BAR RESOLUTION: " what " (src/main/bar_resolution.cpp) */"
+                print "    { /* BAR MENUS: " what " (src/main/bar_menus.cpp) */"
                 print "        extern " decl ";"
                 print "        " code
                 print "    }"
             }
-            function name(suffix) { return "bar_resolution_" page suffix }
-            /^RECOMP_FUNC void / {
-                fn = $3; sub(/\(.*/, "", fn)
-                page = fn ~ /_pause_/ ? "pause_" : "menu_"
-                drawing = fn == "func_selection_0040705C" || fn == "func_pause_0040197C"
-            }
+            /^RECOMP_FUNC void / { fn = $3; sub(/\(.*/, "", fn) }
             /^    return;/ && fn == "func_selection_004078D4" {
-                hook("open", "void bar_resolution_open(uint8_t*, int)", "bar_resolution_open(rdram, 1);")
+                hook("open", "void bar_menus_open(uint8_t*, int)", "bar_menus_open(rdram, 1);")
             }
-            /^    return;/ && drawing { hook("draw", "void " name("draw") "(uint8_t*, int)", name("draw") "(rdram, 1);") }
+            /^    return;/ && fn == "func_selection_0040705C" {
+                hook("draw", "void bar_menus_draw(uint8_t*, recomp_context*, int)", "bar_menus_draw(rdram, ctx, 1);")
+            }
             { print }
-            /^    int c1cs = 0;/ && fn ~ /^__entrypoint_func_(selection|pause)_400000$/ {
-                hook("tables", "void " name("tables") "(uint8_t*)", name("tables") "(rdram);")
+            /^    int c1cs = 0;/ && fn == "__entrypoint_func_selection_400000" {
+                hook("loaded", "void bar_menus_menu_loaded(uint8_t*)", "bar_menus_menu_loaded(rdram);")
+            }
+            /^    int c1cs = 0;/ && fn == "__entrypoint_func_pause_400000" {
+                hook("loaded", "void bar_menus_pause_loaded(uint8_t*)", "bar_menus_pause_loaded(rdram);")
             }
             /^    int c1cs = 0;/ && fn == "func_selection_004078D4" {
-                hook("open", "void bar_resolution_open(uint8_t*, int)", "bar_resolution_open(rdram, 0);")
+                hook("open", "void bar_menus_open(uint8_t*, int)", "bar_menus_open(rdram, 0);")
             }
-            /^    int c1cs = 0;/ && (fn == "func_selection_00403E54" || fn == "func_pause_0040244C") {
-                hook("step", "int " name("step") "(uint8_t*, recomp_context*)", "if (" name("step") "(rdram, ctx)) return;")
+            /^    int c1cs = 0;/ && fn == "func_selection_0040705C" {
+                hook("draw", "void bar_menus_draw(uint8_t*, recomp_context*, int)", "bar_menus_draw(rdram, ctx, 0);")
             }
-            /^    int c1cs = 0;/ && drawing { hook("draw", "void " name("draw") "(uint8_t*, int)", name("draw") "(rdram, 0);") }
-            (/^L_83C072A8:/ || /^L_82F01C78:/) && drawing {
-                hook("flags", "void " name("flags") "(uint8_t*)", name("flags") "(rdram);")
+            /^L_83C072A8:/ && fn == "func_selection_0040705C" {
+                hook("flags", "void bar_menus_flags(uint8_t*)", "bar_menus_flags(rdram);")
             }
             /^L_83C074FC:/ && fn == "func_selection_0040705C" {
-                hook("value", "int bar_resolution_menu_value(uint8_t*, recomp_context*, int, int, int, int)", "ctx->r18 = (int32_t)bar_resolution_menu_value(rdram, ctx, (int)ctx->r19, (int)ctx->r20, (int)ctx->r18, MEM_H(0X82, ctx->r29));")
-            }
-            /^L_82F01F98:/ && fn == "func_pause_0040197C" {
-                hook("value", "int bar_resolution_pause_value(uint8_t*, recomp_context*, int, int, int, int)", "ctx->r19 = (int32_t)bar_resolution_pause_value(rdram, ctx, (int)ctx->r20, (int)ctx->r22, (int)ctx->r19, MEM_H(0X86, ctx->r29));")
+                hook("value", "int bar_menus_value(uint8_t*, int, int, int)", "ctx->r18 = (int32_t)bar_menus_value(rdram, (int)ctx->r19, (int)ctx->r18, MEM_H(0X82, ctx->r29));")
             }
         ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
     fi
 done
-res_check() { require "$(count_in_funcs "$1")" "$2" "Resolution row: $3" "$4"; }
-res_check '^        bar_resolution_\(menu\|pause\)_tables(rdram);$' 2 "item lists" "__entrypoint_func_selection_400000, __entrypoint_func_pause_400000"
-res_check '^        bar_resolution_open(rdram, [01]);$' 2 "options page opened" "func_selection_004078D4"
-res_check '^        if (bar_resolution_\(menu\|pause\)_step(rdram, ctx)) return;$' 2 "left and right" "func_selection_00403E54, func_pause_0040244C"
-res_check '^        bar_resolution_\(menu\|pause\)_draw(rdram, [01]);$' 4 "value drawing" "func_selection_0040705C, func_pause_0040197C"
-res_check '^        bar_resolution_\(menu\|pause\)_flags(rdram);$' 2 "Map's flag" "L_83C072A8, L_82F01C78"
-res_check '^        ctx->r1[89] = (int32_t)bar_resolution_\(menu\|pause\)_value(' 2 "its value" "L_83C074FC, L_82F01F98"
+menus_check() { require "$(count_in_funcs "$1")" "$2" "the port in the menus: $3" "$4"; }
+menus_check '^        bar_menus_\(menu\|pause\)_loaded(rdram);$' 2 "modules loaded" "__entrypoint_func_selection_400000, __entrypoint_func_pause_400000"
+menus_check '^        bar_menus_open(rdram, [01]);$' 2 "options page opened" "func_selection_004078D4"
+menus_check '^        bar_menus_draw(rdram, ctx, [01]);$' 2 "value drawing" "func_selection_0040705C"
+menus_check '^        bar_menus_flags(rdram);$' 1 "Map's flag" "L_83C072A8"
+menus_check '^        ctx->r18 = (int32_t)bar_menus_value(' 1 "values" "L_83C074FC"
 
 # (O) Two more buttons in the Switch build's Custom list, R3 and "L / R": src/main/bar_controller.cpp
 # (custom_*) explains them; the hooks do nothing on other platforms. In the selection module:
@@ -652,7 +644,8 @@ require "$(count_in_funcs '^        ctx->r5 = (int32_t)bar_landing_rumble((int)c
     "landing on the wheels vibrates" "func_motion_00408FD4 ... 0x825093F0: mfc1 \$a1, \$f4"
 
 # (Q) The page after the transmission asks for Rumble Paks: the Switch build shows it without its title and without that
-# sentence (src/main/bar_controller.cpp, bar_page_title and kPakLines). One hook, top of func_selection_00413FC4.
+# sentence (src/main/bar_controller.cpp, bar_page_title and kPakLines). The pages of src/main/bar_menus.cpp have titles of
+# their own there (bar_menus_title). One hook, top of func_selection_00413FC4.
 for f in $(grep -lF -- 'RECOMP_FUNC void func_selection_00413FC4(' "$RF"/*.c); do
     if ! grep -q 'BAR PAGE:' "$f"; then
         awk '
@@ -661,13 +654,14 @@ for f in $(grep -lF -- 'RECOMP_FUNC void func_selection_00413FC4(' "$RF"/*.c); d
             infn && /^    int c1cs = 0;/ {
                 print "    { /* BAR PAGE: title (src/main/bar_controller.cpp) */"
                 print "        extern int bar_page_title(uint8_t*);"
-                print "        if (bar_page_title(rdram)) return;"
+                print "        extern int bar_menus_title(uint8_t*, recomp_context*);"
+                print "        if (bar_page_title(rdram) || bar_menus_title(rdram, ctx)) return;"
                 print "    }"
             }
         ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
     fi
 done
-require "$(count_in_funcs '^        if (bar_page_title(rdram)) return;$')" 1 \
+require "$(count_in_funcs '^        if (bar_page_title(rdram) || bar_menus_title(rdram, ctx)) return;$')" 1 \
     "no title on the Rumble Pak page" "func_selection_00413FC4 ... int c1cs = 0;"
 
 # (R) The cars keep their full model farther away: src/main/bar_frustum.cpp (bar_object_detail). One hook in

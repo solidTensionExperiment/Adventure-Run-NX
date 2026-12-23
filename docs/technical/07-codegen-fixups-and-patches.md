@@ -237,24 +237,30 @@ checks that the pattern table holds the original masks before it writes anything
 game's own controls alone if it does not. The addresses are in
 [01 — Controller patterns](01-game-and-rom.md#controller-patterns-and-the-custom-map).
 
-#### Rule M — the Resolution row in both options pages
+#### Rule M — the port's rows and pages in the game's menus
 
-Hooks into `src/main/bar_resolution.cpp`, all marked `BAR RESOLUTION:`; they do nothing on platforms
-other than the Switch. The page's item list becomes a copy with one more item
-([01 — Option pages](01-game-and-rom.md#option-pages)); the code that draws the values knows its rows by
-number, so it runs as if the new row were not there.
+Hooks into `src/main/bar_menus.cpp`, all marked `BAR MENUS:`; they do nothing on platforms other than the Switch.
+When one of the two modules has been loaded, the lists of its main page and its options become longer copies above the
+N64's memory, and new pages are added as nodes of the game's own kind
+([01 — Option pages](01-game-and-rom.md#option-pages)). Their functions are C++: `add_loaded_function` puts
+them in the function map at `0x80FFDF00` and up, and unused entries of the modules' tables point there. Each still calls the
+function that was in its entry when the page is not one of the port's. The pause's standard update and draw and the
+drawing of its options are replaced in the same way.
 
 | Hook | Where | Effect on the Switch |
 |---|---|---|
-| tables | top of `__entrypoint_func_selection_400000`, `__entrypoint_func_pause_400000` | the longer list; the *Setup* heading one row lower |
+| loaded | top of `__entrypoint_func_selection_400000`, `__entrypoint_func_pause_400000` | the longer lists, the new pages, the entries of the tables |
 | open | top and return of `func_selection_004078D4` | shows *Cheats*, which the function finds as item 9, at its new place |
-| step | top of the Display row's action, `func_selection_00403E54` / `func_pause_0040244C` | left and right on the new row, which shares the action |
-| draw | top and return of `func_selection_0040705C` / `func_pause_0040197C` | the selected row's number as it would be without the new row, and back |
-| flags | the same, labels `L_83C072A8` / `L_82F01C78` | *Map*'s greyed-out flag, written to item 5, goes to item 6 |
-| value | the same, labels `L_83C074FC` / `L_82F01F98` (end of the loop over the values) | after *Display*: draws Low / Medium / High / Very High and moves the rows below down |
+| draw | top and return of `func_selection_0040705C` | the selected row's number as it would be without the new row, and back; the *Video* heading |
+| flags | the same, label `L_83C072A8` | *Map*'s greyed-out flag, written to item 5, goes to item 6 |
+| value | the same, label `L_83C074FC` (end of the loop over the values) | after *Sound*: leaves the new row without a value and moves the rows below down |
 
-`flags` and `value` are anchored on addresses and read the loop's registers. The tables hook checks the
-list's count, its item pointer and the Display item before it changes anything.
+`flags` and `value` are anchored on addresses and read the loop's registers. The `loaded` hook checks each
+list's count and item pointer before it changes anything. Rule Q's hook also draws the titles of the new pages.
+Of the module's memory at `0x80FFC000`, the strings and the native addresses are not in save states and are made again after
+a load; the lists and nodes at `0x80FFE000` are. A state of version 1.0 or before, known by the missing mark at
+`0x80FFE9F8`, gets the lists of this version. `section_addresses` cannot say whether a module is in memory: it keeps the
+address of one that has left, so `in_memory()` looks at the module's own list first.
 
 #### Rule N — the right stick turns the race camera
 

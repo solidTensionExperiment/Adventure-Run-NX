@@ -122,7 +122,7 @@ add_executable(BeetleAdventureRacing
     ${ROOT}/src/main/bar_state_change.cpp
     ${ROOT}/src/main/bar_savestate.cpp
     ${ROOT}/src/main/bar_controller.cpp
-    ${ROOT}/src/main/bar_resolution.cpp
+    ${ROOT}/src/main/bar_menus.cpp
     ${ROOT}/src/main/bar_rumble.cpp
     ${ROOT}/src/main/bar_camera.cpp
     ${ROOT}/src/main/bar_pad_picture.cpp
@@ -138,6 +138,7 @@ add_executable(BeetleAdventureRacing
     platform/input_switch.cpp
     platform/port_menu.cpp
     platform/state_slots.cpp
+    platform/game_slots.cpp
     platform/audio_switch.cpp
     platform/pak_switch.cpp
     platform/clocks_switch.cpp

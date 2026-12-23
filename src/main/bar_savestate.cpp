@@ -37,6 +37,8 @@ extern "C" {
     void yield_self_1ms(uint8_t* rdram);
     int32_t bar_scene_flags(void);                              // os_unimpl_stubs.cpp
     void bar_set_scene_flags(int32_t state, int32_t flags);
+    void bar_menus_saving(uint8_t* rdram, int done);            // bar_menus.cpp
+    void bar_menus_state_loaded(uint8_t* rdram);
     uint32_t bar_controls_state(uint8_t* data, uint32_t size, int load);   // bar_controller.cpp: its size; copies when given
 }
 
@@ -53,7 +55,7 @@ namespace {
     constexpr int kAudioSection = 230, kAudioDone = 0x5628;     // uvaudiomgr_rom, its queue of finished tasks
 
     constexpr uint32_t kMemory = 0x800000;
-    constexpr uint32_t kPortMemory = 0x80FFE000, kPortMemoryEnd = 0x81000000;   // bar_resolution.cpp, bar_controller.cpp
+    constexpr uint32_t kPortMemory = 0x80FFE000, kPortMemoryEnd = 0x81000000;   // bar_menus.cpp, bar_controller.cpp
     constexpr uint32_t kFormat = 1;
     constexpr int kLimitMs = 3000;
     constexpr int kFramesAfterLoad = 6;             // both of the game's framebuffers have the new scene by then
@@ -62,6 +64,7 @@ namespace {
     std::mutex g_mutex;
     std::atomic<Request> g_request{Request::None};
     std::atomic<Progress> g_progress{Progress::None};
+    std::atomic<bool> g_pause{true};
     std::vector<uint8_t> g_data;
     Info g_info;
 
@@ -241,22 +244,27 @@ namespace {
         ultramodern::load_runtime(rdram, runtime);
         bar_set_scene_flags(MEM_W(0xA4, at(kSettings)), scene);
         bar_controls_state(const_cast<uint8_t*>(controls), controls_size, 1);
+        bar_menus_state_loaded(rdram);
         return nullptr;
     }
 
-    void answer(Progress progress) {
+    void answer(uint8_t* rdram, Progress progress) {
+        const int32_t state = MEM_W(0xA4, at(kSettings));
+        const bool racing = (state == 5 || state == 6) && MEM_H(0x86, at(kSettings)) == 0;      // not in its pause menu
+        if (g_pause.load() || (progress == Progress::Loaded && racing)) ultramodern::set_paused(true);
         g_request.store(Request::None);
         g_progress.store(progress);
-        ultramodern::set_paused(true);
     }
 }
 
-void bar::state::request_save() {
+void bar::state::request_save(bool pause) {
+    g_pause.store(pause);
     g_progress.store(Progress::Waiting);
     g_request.store(Request::Save);
 }
 
-void bar::state::request_load(std::vector<uint8_t> state) {
+void bar::state::request_load(std::vector<uint8_t> state, bool pause) {
+    g_pause.store(pause);
     {
         std::lock_guard lock{g_mutex};
         g_data = std::move(state);
@@ -271,7 +279,8 @@ bar::state::Progress bar::state::progress() {
 
 bool bar::state::cancel() {
     std::lock_guard lock{g_mutex};      // not while a state is being taken or put back
-    if (g_progress.load() != Progress::Waiting) return false;
+    // Nor after it: the game has the state then, only its first pictures are still to come.
+    if (g_progress.load() != Progress::Waiting || g_request.load() == Request::Settle) return false;
     g_request.store(Request::None);
     g_progress.store(Progress::None);
     g_data = {};
@@ -295,7 +304,7 @@ extern "C" void bar_main_loop(uint8_t* rdram, recomp_context* ctx) {
     }
     static int frames = 0;
     if (g_request.load() == Request::Settle) {
-        if (--frames <= 0) answer(Progress::Loaded);
+        if (--frames <= 0) answer(rdram, Progress::Loaded);
         return;
     }
     const auto start = std::chrono::steady_clock::now();
@@ -310,16 +319,18 @@ extern "C" void bar_main_loop(uint8_t* rdram, recomp_context* ctx) {
             const Request request = g_request.load();
             const int waited = elapsed_ms();
             if (request == Request::Save) {
+                bar_menus_saving(rdram, 0);
                 g_data = save(rdram, ctx, threads);
+                bar_menus_saving(rdram, 1);
                 g_info = {MEM_W(0xA4, at(kSettings)), MEM_W(0x44, at(kSettings)), MEM_W(0x24, at(kSettings))};
                 std::fprintf(stderr, "[bar] state: saved, %d ms after %d ms of waiting\n", elapsed_ms() - waited, waited);
-                answer(Progress::Taken);
+                answer(rdram, Progress::Taken);
             } else if (request == Request::Load) {
                 const char* const error = load(rdram, ctx, threads, g_data);
                 g_data = {};
                 if (error != nullptr) {
                     std::fprintf(stderr, "[bar] state: cannot be loaded: %s\n", error);
-                    answer(Progress::Failed);
+                    answer(rdram, Progress::Failed);
                 } else {
                     std::fprintf(stderr, "[bar] state: loaded, %d ms after %d ms of waiting; game state %d, track %d\n",
                                  elapsed_ms() - waited, waited, MEM_W(0xA4, at(kSettings)), MEM_W(0x44, at(kSettings)));
@@ -333,7 +344,7 @@ extern "C" void bar_main_loop(uint8_t* rdram, recomp_context* ctx) {
         if (elapsed_ms() >= kLimitMs) {
             std::fprintf(stderr, "[bar] state: not possible now: %s\n", why);
             std::lock_guard lock{g_mutex};
-            if (g_request.load() != Request::None) answer(Progress::Failed);
+            if (g_request.load() != Request::None) answer(rdram, Progress::Failed);
             g_data = {};
             return;
         }

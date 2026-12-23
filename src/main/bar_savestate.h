@@ -11,10 +11,11 @@ struct Info {
 
 enum class Progress { None, Waiting, Taken, Loaded, Failed };
 
-// Any thread. The game must be running (not ultramodern::set_paused) until progress() is no longer Waiting; it is then
-// paused again, so what was saved is what goes on. Loading shows some frames of the new scene first.
-void request_save();
-void request_load(std::vector<uint8_t> state);
+// Any thread. The game must be running (not ultramodern::set_paused) until progress() is no longer Waiting. With `pause` it is
+// then paused again, so what was saved is what goes on; a race that was loaded running is always paused. Loading shows
+// some frames of the new scene first.
+void request_save(bool pause);
+void request_load(std::vector<uint8_t> state, bool pause);
 Progress progress();
 // Gives up a request that the game has not answered; false when it was answered after all.
 bool cancel();

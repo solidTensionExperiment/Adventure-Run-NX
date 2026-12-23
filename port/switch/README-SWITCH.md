@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -65,23 +65,28 @@ In a race, with the **Standard** pattern:
 
 In the menus A selects, B goes back, and the left stick or the D-pad moves.
 
-**− and + held for 1 s** pause the game, wherever it is, and open the port's menu: the strength of the vibration for each
-connected player, anti-aliasing, the HD textures, *Shaders*, *Screen* and *Close Game*, after *Load State* and *Save State*. Up and down choose, left and right change, B goes back
-to the game. The version and the project's address are at the bottom.
+**The port's options are in the game's own menus:**
 
-**Shaders** show the picture as an old television would: *Scanlines*, *CRT TV*, *Curved CRT*, and *Composite Video* (soft, with colours that bleed);
-*HD Vivid* instead makes it sharper and more colourful. Off by default; the picture behind the menu shows each one at once.
+* *Options > Video > More Options*, in the menus and in the pause menu: **Resolution** (*Low* 320x240, fastest; *Medium* 640x480; *High* 960x720; *Very High*
+  1280x960), **Screen** (*16:9*, or *4:3*, the original game's picture everywhere), **Anti-Aliasing** and **HD Graphics Pack** (*Not Installed* without
+  `hd_textures.bin`). Left and right change them, at once, and they are kept in `settings.ini`. In handheld mode the higher ones may need the Switch overclocked.
+* *Load State*, in the main menu after *Records*, and *Load State* and *Save State* in the pause menu of races and of Beetle Battle.
+* *Options > Rumble* in the pause menu: *Intensity* with one controller; with more, *Select Controller* shows all of them. The controller vibrates with each change.
+  A Beetle Battle's pause menu has *Options* too.
 
-**Screen** is *16:9* or *4:3*, the original game's picture everywhere: races, two to four players, Beetle Battle, intro and demo. It changes when the menu closes.
+**Save states** have four slots, each with a picture, the track and the time. The stick or the D-pad chooses one, A saves or loads, B goes back; a slot that is in use is
+only replaced after *Yes*. A race that was saved while it ran waits for A after loading. A state keeps everything, in the middle of a race too, and also after the console was
+off. It does not replace the game's own save: the Controller Pak file is not part of it, so loading does not take back a record saved since. States are for the same version of
+the port or, as a rule, a later one.
 
-**Save State** and **Load State** have four slots, each with a picture, the track and the time. A saves or loads; a slot that is in use is only replaced after a
-second A. After loading the game waits for A. A state keeps everything, in the middle of a race too, and also after the console was off. It does not replace the game's own save: the
-Controller Pak file is not part of it, so loading does not take back a record saved since. States are for the same version of the port or, as a rule, a later one.
+**− and + held for 2 s** pause the game, wherever it is, and open the port's own menu over it: *Load State*, *Save State*, the strength of the vibration for each connected
+player, anti-aliasing, the HD textures, *Resolution*, *Screen* and *Close Game*. The settings are the same as in the game's menus. Up and down choose, left and right change,
+B goes back to the game. The version and the project's address are at the bottom.
 
 **Nintendo's N64 controller** for the Switch is recognised and has the original game's controls and patterns (A gas, B brake, Z and R
 the gears, the C buttons for the rest). *Options > Controller* shows its picture, and its controls are changed there like
-the others'; they are kept apart from those of the other controllers. It has no −: **Z or ZR and Start held for 1 s** open
-the menu.
+the others'; they are kept apart from those of the other controllers. It has no −: **Z or ZR and Start held for 2 s** open
+the port's menu.
 
 **Beetle Battle** has buttons of its own, which no pattern changes. The page before it shows them; with N64 controllers only, it is the game's:
 
@@ -112,11 +117,8 @@ list; those of players 3 and 4 are kept in `settings.ini`.
 The game's Trigger pattern is gone. A save that used it goes to Standard, and a Custom list nobody had
 changed starts from the new Standard.
 
-*Options > Resolution*, in the menus and in the pause menu, is **Low** (320x240, fastest), **Medium**
-(640x480), **High** (960x720) or **Very High** (1280x960). It changes at once and is kept in `settings.ini`.
-
 The controllers vibrate where the N64 game drives a Rumble Pak: crashes, jumps, rough ground, and also
-when the car lands on its wheels. The port's menu sets the strength for each player; **X** in *Options > Controller* (C up on
+when the car lands on its wheels. *Options > Rumble* in the pause menu and the port's menu set the strength for each player; **X** in *Options > Controller* (C up on
 the N64 controller) switches it on or off, and the screen shows which it is.
 
 Handheld mode and the first controller both drive player 1. Controllers 2 to 4 are players 2 to 4.
@@ -129,8 +131,8 @@ Changes to the file apply at the next start.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `resolution` | `3` | the same as *Options > Resolution*: rendering resolution in multiples of the N64's 320x240: `3` = 960x720 (the 720p screen's height), `2` = 640x480, `1` = native (fastest), `4` = 1280x960 (*Very High*); `0` = the screen's resolution |
-| `widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = everything in the original 4:3; *Screen* in the port's menu |
+| `resolution` | `3` | the same as *More Options > Resolution*: rendering resolution in multiples of the N64's 320x240: `3` = 960x720 (the 720p screen's height), `2` = 640x480, `1` = native (fastest), `4` = 1280x960 (*Very High*); `0` = the screen's resolution |
+| `widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = everything in the original 4:3; *More Options > Screen* |
 | `hud_edges` | `1` | in 16:9 races, the HUD at the screen's side edges; `0` = the HUD in the middle 4:3 |
 | `stretch` | `0` | `1` stretches the menus (and races with `widescreen=0`) to fill the screen |
 | `cpu_boost` | `1` | runs the CPU at 1785 MHz while the game is in focus (restored in the HOME menu and on exit) |
@@ -138,10 +140,10 @@ Changes to the file apply at the next start.
 | `swap_ab` | `0` | `1` swaps A and B |
 | `wheel_angle` | `25` | Wheel pattern: degrees of tilt for full steering lock, 10 to 80; smaller is more sensitive |
 | `wheel_invert` | `0` | Wheel pattern: `1` steers the other way |
-| `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the port's menu too |
-| `antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; in the port's menu too |
-| `hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); in the port's menu too |
-| `shader` | `0` | the picture as on an old television: `1` Scanlines, `2` CRT TV, `3` Curved CRT, `4` Composite Video, `5` HD Vivid (sharper, more colourful); in the port's menu too |
+| `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the pause menu's options too |
+| `antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; also *More Options > Anti-Aliasing* |
+| `hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); also *More Options > HD Graphics Pack* |
+| `shader` | `0` | not used in this version: the picture is never filtered |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: the pattern and the Custom map of a player who has used both kinds of controller |
 | `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |
 

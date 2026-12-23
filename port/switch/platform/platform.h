@@ -14,7 +14,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.0";
+inline const char* const kPortVersion = "1.1";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -89,6 +89,7 @@ bool open_window();
 bool make_gl_context();
 // How long the last display list took (render_gliden64.cpp, graphics thread).
 double last_draw_ms();
+bool driving_now();
 int screen_width();
 int screen_height();
 

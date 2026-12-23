@@ -170,7 +170,7 @@ it is in its code cannot be read from memory. It works because recompiled code k
 * **Where.** The game's thread takes and restores a state itself, at the top of its main loop (rule V in [07](07-codegen-fixups-and-patches.md)). It waits there until the
   scheduler has no task, no picture is being drawn, no message is on its way, and the other four threads are where they always end up: fault handler, scheduler
   and audio manager each in their one `osRecvMesg`, the kernel thread idling in the running queue.
-* **What.** 8 MB of RDRAM; the port's own block at `0x80FFE000`; every thread's address and registers; which sections are loaded where (`section_addresses`, the
+* **What.** 8 MB of RDRAM; the port's own block at `0x80FFE000` (not the one below it, which `bar_menus.cpp` fills again); every thread's address and registers; which sections are loaded where (`section_addresses`, the
   function map); the counter behind `osGetCount`/`osGetTime`, the event queues, both VI states and the VI registers, the head of the running queue;
   the port's memories of the scene and the controllers.
 * **A module can move.** The audio manager is relocatable and its `OSThread` is in its own data. After a load that native thread is another address: `UltraThreadContext`

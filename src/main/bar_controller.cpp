@@ -153,7 +153,7 @@ namespace {
         {"R3 Button", "L / R Button", "R-Stick Up", "R-Stick Down", "R-Stick Left", "R-Stick Right", "-"},
         {"R3-Knopf", "L / R-Knopf", "R-Stick oben", "R-Stick unten", "R-Stick links", "R-Stick rechts", "-"},
         {"Bouton R3", "Bouton L / R", "Stick D haut", "Stick D bas", "Stick D gauche", "Stick D droite", "-"}};
-    constexpr uint32_t kMoreStrings = 0x80FFEA00;   // after bar_resolution.cpp's, above the N64's memory
+    constexpr uint32_t kMoreStrings = 0x80FFEA00;   // after bar_menus.cpp's, above the N64's memory
     constexpr int kMoreStringSize = 16;
     const char* const kTiltHints[3] = {"Tilt or Left Stick to steer", "Neigen oder Stick zum Lenken",
                                        "Inclinez ou stick pour diriger"};

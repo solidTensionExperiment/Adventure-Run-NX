@@ -202,8 +202,12 @@ count (+0x48) or the cars' racing bytes (+0x98) does not.
 
 ## Option pages
 
-Both options pages (`selection` module: Options; `pause` module: Pause > Options) are data, read from the
-modules' relocated data and checked by adding a row to each (`src/main/bar_resolution.cpp`).
+The pages of the menus (`selection` module) and of the pause (`pause` module) are data, read from the
+modules' relocated data and checked by adding rows and whole pages to both (`src/main/bar_menus.cpp`).
+
+* A page is a node of 0x24 bytes: `s16` number of lists, `s16`, the node B goes back to, the list, the position of
+  the first row, `s16` indices of its update, draw, enter and exit functions in the module's table, `s32` font,
+  `s32` space between rows, `s32` shown. The current one is `selection` + `0x21D1C`, `pause` + `0x5E50`.
 
 * An item is 0x14 bytes: `u16` kind (0 a page or action, 1 a value, 2 a volume bar), `u16` enabled (0
   drawn grey and skipped, 1 normal, 2 hidden), `u16` index into the module's table of actions, `u16`,
@@ -211,6 +215,14 @@ modules' relocated data and checked by adding a row to each (`src/main/bar_resol
 * A list is `{ s16 count, s16 alignment, s16 selected, s16, items* }`. Moving the selection and drawing
   the names works from the count (`menuslct` module, `func_menuslct_004000F8` and `0040062C`).
 * The values beside the names are drawn by one function per page, which counts rows itself.
+* Every filled box (`menuslct` + 0x24 of its exports, `func_menuslct_00400BCC`) takes one of the frame's few
+  viewports (`func_uvgfxmgr_rom_00401BD4`, the table at `uvgfxmgr_rom` + `0x22C8`), without a check: a page with ten
+  of them in a race wrote past it and the display list's address was lost (host run `u1`, 2026-12-23).
+* Entries of the tables of functions that no node and no item uses, in the save states read: `selection` 3, 7, 10,
+  13, 14, 15, 16, 18; `pause` 10, 18, 21. *Inference* that nothing else calls them.
+* The font keeps 49 texts until they are drawn (`uvfont_rom`, 0x31) and drops the rest silently; a name with its shadow is two. The pause's options with
+  nine rows lost the last names until they were drawn in two parts (host run `v1`).
+* The titles of the menus' pages (`func_selection_00413FC4`) are pictures, UVTX files in one of three languages.
 
 | | Options | Pause > Options |
 |---|---|---|

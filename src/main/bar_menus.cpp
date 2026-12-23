@@ -1,0 +1,1182 @@
+// bar_menus.cpp - the Switch build's options and save states inside the game's own menus.
+//
+//   Main menu       Load State, after Records
+//   Options         "Video" with More Options, before Graphics: Resolution, Screen, Anti-Aliasing, HD Graphics Pack
+//   Pause           Load State and Save State after Restart; Options also in a Beetle Battle
+//   Pause, Options  More Options as above; Rumble: the strength, or Select Controller with more than one connected
+//
+// Nothing here imitates the game's menus: they are its own. A page of the modules "selection" (menus) and "pause" is a node
+//     { s16 lists, s16, node* previous, list*, pos*, s16 update, s16 draw, s16 enter, s16 exit, s32 font, s32 spacing, s32 shown }
+// with a list { s16 count, s16 alignment, s16 selected, s16, item* } of items
+//     { s16 kind, s16 enabled, s16 action, s16, char* text[3] }       (English, German, French)
+// kind 0 = its action when A is pressed, 1 = its action every frame while selected; enabled 0 = grey, 2 = not there.
+// The module "menuslct" moves the selection and draws the names; update, draw, enter, exit and action are indices into
+// the module's table of functions. So a new row is one more item in a longer copy of the array, a new page is one more
+// node, and their functions are the native ones below, under addresses that only the recompiled code's function map
+// knows (kNative). They stand in entries of the tables that no page uses (every node and item read from a save state,
+// 2026-12-23) and still do what was there before when the page is not one of ours.
+//
+// The only function of the game that needs hooks is the one that draws the values of Options in the menus, which
+// knows its rows by number (scripts/fix-recompiled.sh, rule M). On other platforms the hooks do nothing.
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#include "recomp.h"
+
+#if defined(__SWITCH__)
+
+#include "librecomp/overlays.hpp"
+
+// port/switch/platform/settings_switch.cpp, input_switch.cpp, game_slots.cpp
+extern "C" {
+    int bar_nx_resolution();
+    void bar_nx_set_resolution(int factor);
+    int bar_nx_option(int option);
+    void bar_nx_set_option(int option, int value);
+    int bar_nx_rumble(int port);
+    void bar_nx_set_rumble(int port, int percent);
+    unsigned bar_nx_controllers();
+    int bar_nx_slot(int slot, char* title, int title_size, char* when, int when_size, uint16_t* picture);
+    void bar_nx_slots_wanted();
+    void bar_nx_slot_start(int save, int slot);
+    int bar_nx_slot_result();
+
+    void func_selection_00402E34(uint8_t* rdram, recomp_context* ctx);   // leaves the page
+    void func_selection_00402E98(uint8_t* rdram, recomp_context* ctx);   // goes to the page a0
+    void func_selection_004078D4(uint8_t* rdram, recomp_context* ctx);   // Options: enter, exit
+    void func_selection_00408304(uint8_t* rdram, recomp_context* ctx);
+    void func_selection_00402D84(uint8_t* rdram, recomp_context* ctx);   // back
+    void func_pause_004026C4(uint8_t* rdram, recomp_context* ctx);       // a bar: value, of, x, y
+    void func_pause_004020F0(uint8_t* rdram, recomp_context* ctx);       // opens Options
+    void func_pause_0040048C(uint8_t* rdram, recomp_context* ctx);       // back
+    void uvLoadFile(uint8_t* rdram, recomp_context* ctx);
+    void uvUnloadFile(uint8_t* rdram, recomp_context* ctx);
+}
+
+namespace {
+    constexpr int kSelection = 167, kPause = 128;       // section indices in the recompiled ELF
+
+    // ---- The game's -------------------------------------------------------------------------------
+    constexpr uint32_t kSettings = 0x80025CF0;          // gGameSettings
+    constexpr uint32_t kLanguage = kSettings + 0x174;
+    constexpr uint32_t kFont = 0x80025C00, kGfxMgr = 0x80025C08, kGfxState = 0x80025C44, kInput = 0x80025C90, kReplay = 0x80025C74;
+    constexpr int32_t kUVTX = 0x55565458;
+    enum Item { kKind = 0, kEnabled = 2, kAction = 4, kText = 8, kItemSize = 0x14 };
+    enum List { kCount = 0, kAlignment = 2, kSelected = 4, kItems = 8, kListSize = 0xC };
+    enum Node { kPrevious = 4, kList = 8, kPos = 0xC, kUpdate = 0x10, kDraw = 0x12, kEnter = 0x14, kExit = 0x16, kFontId = 0x18,
+                kSpacing = 0x1C, kShown = 0x20, kNodeSize = 0x24 };
+
+    // The module "selection".
+    constexpr int kSelNode = 0x21D1C, kSelTable = 0x20F18, kSelMenus = 0x21B90, kSelNext = 0x21D28, kSelGo = 0x21CDC, kSelFade = 0x21CE0;
+    constexpr int kMainNode = 0x1F808, kMainList = 0x1F7FC, kMainItems = 0x1F794, kMainPos = 0x1F7F8;
+    constexpr int kOptionsNode = 0x1F904, kOptionsList = 0x1F8F8, kOptionsItems = 0x1F82C;
+    constexpr int kHeadingRows = 0x21488;               // s32[3]: the rows of Audio, Graphics and Setup
+    constexpr int kBackground = 0x20DF8;                // s16: the sprite of the page's picture
+    constexpr int kBack = 1, kPlainUpdate = 25;         // entries of its table
+    // The module "pause".
+    constexpr int kPauseNode = 0x5E50, kPauseTable = 0x5D48, kPauseMenus = 0x5E44, kPauseLatch = 0x5E58;
+    constexpr int kRaceNode = 0x54B4, kRaceList = 0x54A8, kRaceItems = 0x5440, kRacePos = 0x54A4;
+    constexpr int kBattleNode = 0x554C, kBattleList = 0x5540, kBattleItems = 0x54EC, kBattlePos = 0x553C;
+    constexpr int kPauseOptionsNode = 0x5734, kPauseOptionsList = 0x5728, kPauseOptionsItems = 0x5698, kPauseOptionsPos = 0x5724;
+    constexpr int kSureNode = 0x55BC, kSureTitles = 0x5864, kOptionsTitles = 0x5870, kHeadings = 0x584C, kValues = 0x57C8, kMaps = 0x5828;
+    constexpr int kColumn = 0x5344;                     // the string whose width is that of the names
+    constexpr int kStandard = 11, kDrawPage = 1, kDrawOptions = 12, kNothing = 22;      // entries of its table
+
+    // ---- Ours: above the N64's 8 MB ---------------------------------------------------------------
+    // In save states (bar_savestate.cpp, 0x80FFE000 up): what the game changes. Version 1.0 had its longer lists here.
+    constexpr uint32_t kMemory = 0x80FFE000;
+    constexpr uint32_t kMenuItems = kMemory, kMainMenuItems = kMenuItems + 11 * kItemSize;
+    constexpr uint32_t kMoreItems = kMainMenuItems + 6 * kItemSize;     // room for ten: func_selection_004078D4 writes to the tenth
+    constexpr uint32_t kRaceRows = kMoreItems + 10 * kItemSize, kBattleRows = kRaceRows + 7 * kItemSize;
+    constexpr uint32_t kPauseOptionsRows = kBattleRows + 7 * kItemSize, kRumbleRows = kPauseOptionsRows + 9 * kItemSize;
+    constexpr uint32_t kSureRows = kRumbleRows + 4 * kItemSize, kPages = kSureRows + 2 * kItemSize;
+    constexpr uint32_t kPageSize = kNodeSize + kListSize + 4;
+    constexpr uint32_t kMenuMore = kPages, kMenuLoad = kMenuMore + kPageSize, kPauseMore = kMenuLoad + kPageSize,
+                       kPauseLoad = kPauseMore + kPageSize, kPauseSave = kPauseLoad + kPageSize, kPauseSure = kPauseSave + kPageSize,
+                       kPauseRumble = kPauseSure + kPageSize, kPagesEnd = kPauseRumble + kPageSize;
+    constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413131;    // the lists are those of version 1.1
+    static_assert(kPagesEnd <= kMark);
+    // Not in save states: always the same, or made again. The addresses of the native functions are in saved tables,
+    // so they have to stay as they are.
+    constexpr uint32_t kStrings = 0x80FFC000, kStringsEnd = 0x80FFDE00, kNative = 0x80FFDF00;
+    // The slots' pictures and the display lists that show them, for the N64's graphics: inside its 8 MB, above all that
+    // the game's memory was ever seen to use (0x80419000, two players, 2026-12-23).
+    // Three lists in turn: the graphics may still be reading that of the frame before.
+    constexpr uint32_t kPictures = 0x80780000, kCardLists = 0x807E0000, kCardListSize = 0x4000;
+
+    constexpr int kSlots = 4;
+    constexpr int kWidth = 288, kHeight = 162;          // kThumbWidth, kThumbHeight
+    constexpr int kCardWidth = 96, kCardHeight = 54;    // in the N64's pixels: a third
+
+    gpr at(uint32_t address) { return (gpr)(int32_t)address; }
+    uint32_t sel(int offset) { return (uint32_t)section_addresses[kSelection] + (uint32_t)offset; }
+    uint32_t pau(int offset) { return (uint32_t)section_addresses[kPause] + (uint32_t)offset; }
+
+    int language(uint8_t* rdram) {
+        const int l = MEM_W(0, at(kLanguage));
+        return l >= 0 && l < 3 ? l : 0;
+    }
+
+    // ---- Words, in the font's codes: ) e acute, ( e grave, # o umlaut, $ u umlaut, @ a umlaut, * c cedilla ----------
+    enum Word {
+        kwLoadState, kwSaveState, kwOptions, kwMoreOptions, kwVideo, kwResolution, kwScreen, kwAntialias, kwHd,
+        kwLow, kwMedium, kwHigh, kwVeryHigh, kwWide, kwNarrow, kwOn, kwOff, kwNotInstalled, kwNote1, kwNote2,
+        kwRumble, kwIntensity, kwSelectController, kwController1, kwController2, kwController3, kwController4,
+        kwEmpty, kwLoading, kwSaving, kwSaved, kwNotSaved, kwNotNow, kwCannotLoad, kwIsEmpty, kWords
+    };
+    const char* const kWord[kWords][3] = {
+        {"Load State", "Stand laden", "Charger"},
+        {"Save State", "Stand speichern", "Sauvegarder"},
+        {"Options", "Optionen", "Options"},
+        {"More Options", "Mehr Optionen", "Autres Options"},
+        {"Video", "Video", "Vid)o"},
+        {"Resolution", "Aufl#sung", "R)solution"},
+        {"Screen", "Bildformat", "Format"},
+        {"Anti-Aliasing", "Anti-Aliasing", "Anti-Aliasing"},
+        {"HD Graphics Pack", "HD-Grafikpaket", "Pack HD"},
+        {"Low", "Niedrig", "Basse"},
+        {"Medium", "Mittel", "Moyenne"},
+        {"High", "Hoch", "Haute"},
+        {"Very High", "Sehr Hoch", "Tr(s haute"},
+        {"16:9", "16:9", "16:9"},
+        {"4:3", "4:3", "4:3"},
+        {"On", "Ein", "Avec"},
+        {"Off", "Aus", "Sans"},
+        {"Not Installed", "Fehlt", "Absent"},
+        {"Handheld mode may need", "Handheld: evtl. muss die", "En mode portable, la Switch"},
+        {"the Switch overclocked", "Switch $bertaktet werden", "peut demander un overclocking"},
+        {"Rumble", "Vibration", "Vibration"},
+        {"Intensity", "St@rke", "Intensit)"},
+        {"Select Controller", "Controller w@hlen", "Choisir manette"},
+        {"Controller 1", "Controller 1", "Manette 1"},
+        {"Controller 2", "Controller 2", "Manette 2"},
+        {"Controller 3", "Controller 3", "Manette 3"},
+        {"Controller 4", "Controller 4", "Manette 4"},
+        {"Empty", "Leer", "Vide"},
+        {"Loading...", "Laden...", "Chargement..."},
+        {"Saving...", "Speichern...", "Sauvegarde..."},
+        {"Saved", "Gespeichert", "Sauvegard)"},
+        {"Not saved: SD card full?", "Nicht gespeichert: SD-Karte voll?", "Non sauvegard): carte SD pleine?"},
+        {"Not possible now, try again", "Jetzt nicht m#glich", "Impossible pour le moment"},
+        {"This state cannot be loaded", "Kann nicht geladen werden", "Chargement impossible"},
+        {"This slot is empty", "Dieser Platz ist leer", "Cet emplacement est vide"},
+    };
+    uint32_t g_word[kWords][3];
+    uint32_t g_text = 0;        // where a string made on the spot goes
+    constexpr int kTextSize = 48;
+
+    void put_string(uint8_t* rdram, uint32_t address, const char* s) {
+        int i = 0;
+        do {
+            MEM_B(i, at(address)) = s[i];
+        } while (s[i++] != '\0');
+    }
+
+    void put_words(uint8_t* rdram) {
+        uint32_t next = kStrings;
+        for (int w = 0; w < kWords; w++) {
+            for (int l = 0; l < 3; l++) {
+                g_word[w][l] = next;
+                put_string(rdram, next, kWord[w][l]);
+                next += (uint32_t)std::string(kWord[w][l]).size() + 1;
+            }
+        }
+        g_text = (next + 3) & ~3u;
+        if (g_text + 8 * kTextSize > kStringsEnd) std::fprintf(stderr, "[bar] menus: no room for the words\n");
+    }
+
+    // ---- Calling the game -------------------------------------------------------------------------
+    // One value of a call: a whole number, or the bits of a float.
+    struct Arg {
+        int32_t v;
+        Arg(int32_t i) : v(i) {}
+        Arg(uint32_t u) : v((int32_t)u) {}
+        Arg(float f) { static_assert(sizeof(f) == sizeof(v)); __builtin_memcpy(&v, &f, sizeof(v)); }
+    };
+
+    struct Game {
+        uint8_t* rdram;
+        recomp_context* ctx;
+
+        template <typename... Args> int32_t call(recomp_func_t* function, Args... args) const {
+            const Arg list[sizeof...(args) + 1] = {Arg(args)..., Arg(0)};
+            recomp_context c = *ctx;
+            c.f_odd = &c.f0.u32h;
+            c.r29 = ADD32(c.r29, -0x50);
+            for (size_t i = 0; i < sizeof...(args); i++) {
+                const gpr value = (gpr)list[i].v;
+                if (i == 0) c.r4 = value;
+                else if (i == 1) c.r5 = value;
+                else if (i == 2) c.r6 = value;
+                else if (i == 3) c.r7 = value;
+                else MEM_W((int)i * 4, c.r29) = (int32_t)value;
+            }
+            function(rdram, &c);
+            return (int32_t)c.r2;
+        }
+        // A function of a module's exports.
+        template <typename... Args> int32_t exported(uint32_t pointer, int offset, Args... args) const {
+            return call(LOOKUP_FUNC(MEM_W(offset, (gpr)MEM_W(0, at(pointer)))), args...);
+        }
+        // An entry of a module's table of functions.
+        void entry(uint32_t table, int index) const { call(LOOKUP_FUNC(MEM_W(index * 4, at(table)))); }
+
+        void font(int id) const { exported(kFont, 0x4, id); }
+        int width(uint32_t text) const { return exported(kFont, 0x18, text); }
+        int height() const { return exported(kFont, 0x1C); }
+    };
+
+    struct Colour { int r, g, b; };
+    constexpr Colour kNormal = {0xD2, 0xD2, 0xD2}, kChosen = {0xFB, 0xCC, 0x1E}, kTitle = {0x1E, 0xE3, 0xFF}, kHeading = {0xFF, 0x7F, 0x1E},
+                     kGrey = {0x78, 0x78, 0xBE};
+
+    // Drawing on a page of either module, with its "menuslct".
+    struct Page : Game {
+        uint32_t menus;     // the pointer to menuslct's exports
+
+        // With the shadow that the names of the lists have.
+        void text(int x, int y, int id, Colour c, uint32_t s) const { exported(menus, 0x40, x, y, id, c.r, c.g, c.b, 0xFF, s, 1); }
+        void centred(int x, int y, int id, Colour c, uint32_t s) const {
+            font(id);
+            text(x - width(s) / 2, y, id, c, s);
+        }
+        void box(int left, int top, int right, int bottom, Colour c, int alpha) const {
+            exported(menus, 0x24, left, top, right, bottom, c.r, c.g, c.b, alpha);
+        }
+        // 0 none, 1 left, 2 right.
+        int side(uint32_t node) const { return exported(menus, 0xC, 0, node); }
+    };
+
+    Page menu_page(uint8_t* rdram, recomp_context* ctx) { return Page{{rdram, ctx}, sel(kSelMenus)}; }
+    Page pause_page(uint8_t* rdram, recomp_context* ctx) { return Page{{rdram, ctx}, pau(kPauseMenus)}; }
+
+    uint32_t current(uint8_t* rdram, bool paused) { return (uint32_t)MEM_W(0, at(paused ? pau(kPauseNode) : sel(kSelNode))); }
+    uint32_t list_of(uint8_t* rdram, uint32_t node) { return (uint32_t)MEM_W(kList, at(node)); }
+    int selected_in(uint8_t* rdram, uint32_t node) { return MEM_H(kSelected, at(list_of(rdram, node))); }
+
+    // ---- What the rows do -------------------------------------------------------------------------
+    // Left or right once, and again after a while when it is held. -1, 0, 1.
+    int turned(const Page& page, uint32_t node) {
+        static int last = 0, frames = 0;
+        static uint32_t where = 0;
+        const int side = page.side(node);
+        uint8_t* const rdram = page.rdram;
+        const uint32_t row = node + (uint32_t)selected_in(rdram, node) * 0x10000000u;
+        const bool again = side == last && side != 0 && row == where && ++frames >= 24 && frames % 8 == 0;
+        const bool fresh = side != last || row != where;
+        if (fresh) frames = 0;
+        last = side;
+        where = row;
+        return side != 0 && (fresh || again) ? (side == 1 ? -1 : 1) : 0;
+    }
+
+    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3 };     // bar_nx_option
+    constexpr int kMoreRows = 4;
+
+    Word more_value(int row) {
+        switch (row) {
+            case 0: {
+                const int factor = bar_nx_resolution();     // settings.ini also allows 0: shown as High
+                return (Word)(kwLow + (factor >= 1 && factor <= 4 ? factor - 1 : 2));
+            }
+            case 1: return bar_nx_option(kScreen) ? kwWide : kwNarrow;
+            case 2: return bar_nx_option(kAntialias) ? kwOn : kwOff;
+            default: return !bar_nx_option(kHdThere) ? kwNotInstalled : bar_nx_option(kHd) ? kwOn : kwOff;
+        }
+    }
+
+    void more_step(const Page& page, uint32_t node) {
+        uint8_t* const rdram = page.rdram;
+        const int step = turned(page, node);
+        if (step == 0) return;
+        switch (selected_in(rdram, node)) {
+            case 0: bar_nx_set_resolution((more_value(0) - kwLow + step + 4) % 4 + 1); break;
+            case 1: bar_nx_set_option(kScreen, !bar_nx_option(kScreen)); break;
+            case 2: bar_nx_set_option(kAntialias, !bar_nx_option(kAntialias)); break;
+            case 3: bar_nx_set_option(kHd, !bar_nx_option(kHd)); break;
+        }
+    }
+
+    // The values beside the names, and the note.
+    void more_draw(const Page& page, uint32_t node, int note_x, int note_y) {
+        uint8_t* const rdram = page.rdram;
+        const int lang = language(rdram), selected = selected_in(rdram, node);
+        const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
+        MEM_H(3 * kItemSize + kEnabled, at(kMoreItems)) = bar_nx_option(kHdThere) ? 1 : 0;
+        page.font(1);
+        const int row = page.height() + MEM_W(kSpacing, at(node));
+        int column = 0;
+        for (int i = 0; i < kMoreRows; i++) {
+            const int width = page.width((uint32_t)MEM_W(i * kItemSize + kText + lang * 4, at(kMoreItems)));
+            if (width > column) column = width;
+        }
+        for (int i = 0; i < kMoreRows; i++) {
+            const bool there = MEM_H(i * kItemSize + kEnabled, at(kMoreItems)) == 1;
+            page.text(MEM_H(0, pos) + column + 10, MEM_H(2, pos) - i * row, 1, !there ? kGrey : i == selected ? kChosen : kNormal,
+                      g_word[more_value(i)][lang]);
+        }
+        page.centred(note_x, note_y, 1, kHeading, g_word[kwNote1][lang]);
+        page.centred(note_x, note_y - row + 1, 1, kHeading, g_word[kwNote2][lang]);
+    }
+
+    // ---- The slots --------------------------------------------------------------------------------
+    enum class State { Choose, Working };
+    State g_state = State::Choose;
+    bool g_ready = false;               // what is below is that of the page on the screen
+    int g_slot = 0;
+    bool g_used[kSlots] = {};
+    std::string g_title[kSlots], g_when[kSlots];
+    int g_message = -1;                 // a Word, until the next press
+    bool g_message_good = false;
+    unsigned g_held = 0;
+
+    enum Key : unsigned { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kAccept = 16, kReturn = 32 };
+
+    void read_slots(uint8_t* rdram) {
+        static uint16_t picture[kWidth * kHeight];
+        for (int i = 0; i < kSlots; i++) {
+            char title[32] = "", when[32] = "";
+            g_used[i] = bar_nx_slot(i, title, sizeof(title), when, sizeof(when), picture) != 0;
+            g_title[i] = title;
+            g_when[i] = when;
+            const gpr to = at(kPictures + (uint32_t)i * sizeof(picture));
+            for (int p = 0; g_used[i] && p < kWidth * kHeight; p++) MEM_H(p * 2, to) = (int16_t)picture[p];
+        }
+    }
+
+    void open_slots(uint8_t* rdram) {
+        read_slots(rdram);
+        g_state = State::Choose;
+        g_message = -1;
+        g_held = ~0u;           // A opened the page
+        g_ready = true;
+        bar_nx_slots_wanted();
+    }
+
+    int card_x(int slot, int x) { return x + slot % 2 * (kCardWidth + 16); }
+    int card_top(int slot, int y) { return y - slot / 2 * (kCardHeight + 17); }    // from the bottom of the screen
+
+    // The cards: a frame, and the picture as strips of six rows, what fits in the texture memory with the row that the filter
+    // needs below them. In a list of our own, because each of the game's boxes takes one of a few viewports of the frame.
+    void draw_cards(const Page& page, int x, int y) {
+        uint8_t* const rdram = page.rdram;
+        static uint32_t turn = 0;
+        const uint32_t list = kCardLists + ++turn % 3 * kCardListSize;
+        gpr to = at(list);
+        const auto put = [&](uint32_t a, uint32_t b) {
+            MEM_W(0, to) = (int32_t)a;
+            MEM_W(4, to) = (int32_t)b;
+            to = ADD32(to, 8);
+        };
+        const auto fill = [&](int left, int top, int right, int bottom, uint32_t colour) {     // y from the top of the screen
+            put(0xFA000000, colour);                                // gDPSetPrimColor
+            put(0xF6000000 | (uint32_t)right << 14 | (uint32_t)bottom << 2, (uint32_t)left << 14 | (uint32_t)top << 2);
+        };
+        put(0xE7000000, 0);                                         // gDPPipeSync
+        put(0xE3000A01, 0x00000000);                                // gDPSetCycleType(G_CYC_1CYCLE)
+        put(0xE2001E01, 0x00000000);                                // gDPSetAlphaCompare(G_AC_NONE)
+        put(0xE200001C, 0x00504240);                                // gDPSetRenderMode(G_RM_XLU_SURF, G_RM_XLU_SURF2)
+        put(0xFCFFFFFF, 0xFFFDF6FB);                                // gDPSetCombineMode(G_CC_PRIMITIVE, G_CC_PRIMITIVE)
+        for (int i = 0; i < kSlots; i++) {
+            const int left = card_x(i, x), top = 240 - card_top(i, y);
+            fill(left - 2, top - 2, left + kCardWidth + 2, top + kCardHeight + 2, i == g_slot ? 0xFBCC1EFF : 0x00000090);
+            if (!g_used[i]) fill(left, top, left + kCardWidth, top + kCardHeight, 0x101028FF);
+        }
+        put(0xE7000000, 0);
+        put(0xE3000C00, 0x00000000);                                // gDPSetTexturePersp(G_TP_NONE)
+        put(0xE3001001, 0x00000000);                                // gDPSetTextureLUT(G_TT_NONE)
+        put(0xE3000F00, 0x00000000);                                // gDPSetTextureLOD(G_TL_TILE)
+        put(0xE3000D01, 0x00000000);                                // gDPSetTextureDetail(G_TD_CLAMP)
+        put(0xE3001201, 0x00002000);                                // gDPSetTextureFilter(G_TF_BILERP)
+        put(0xD7000002, 0xFFFFFFFF);                                // gSPTexture(tile 0, on)
+        put(0xFCFFFFFF, 0xFFFCF279);                                // gDPSetCombineMode(G_CC_DECALRGBA, G_CC_DECALRGBA)
+        constexpr uint32_t kLine = kWidth * 2 / 8, kRows = 6;
+        for (int i = 0; i < kSlots; i++) {
+            if (!g_used[i]) continue;
+            const uint32_t left = (uint32_t)card_x(i, x), top = (uint32_t)(240 - card_top(i, y));
+            for (uint32_t row = 0; row < (uint32_t)kHeight; row += kRows) {
+                const uint32_t last = row + kRows < (uint32_t)kHeight ? row + kRows : kHeight - 1;
+                const uint32_t y0 = top + row / 3, y1 = y0 + kRows / 3;
+                put(0xFD100000 | (kWidth - 1), (kPictures & 0x7FFFFF) + (uint32_t)i * kWidth * kHeight * 2);    // gDPSetTextureImage
+                put(0xF5100000 | kLine << 9, 0x07080200);           // gDPSetTile(load)
+                put(0xE6000000, 0);                                 // gDPLoadSync
+                put(0xF4000000 | row << 2, 0x07000000 | (kWidth - 1) << 14 | last << 2);    // gDPLoadTile
+                put(0xE7000000, 0);
+                put(0xF5100000 | kLine << 9, 0x00080200);           // gDPSetTile(0, clamped)
+                put(0xF2000000 | row << 2, (kWidth - 1) << 14 | last << 2);                 // gDPSetTileSize
+                put(0xE4000000 | (left + kCardWidth) << 14 | y1 << 2, left << 14 | y0 << 2);    // gSPTextureRectangle
+                put(0xE1000000, row << 5);
+                put(0xF1000000, 3u << 26 | 3u << 10);
+            }
+        }
+        put(0xE7000000, 0);
+        put(0xDF000000, 0);                                         // gSPEndDisplayList
+        static_assert((25 + 4 * 27 * 10) * 8 <= kCardListSize);
+
+        // As the game does it around its own pictures (func_selection_0040705C).
+        page.exported(kGfxState, 0x50);
+        page.exported(kGfxState, 0xC, 0x800000);
+        page.exported(kGfxState, 0x10, 0xBE7C0000u);
+        page.exported(kGfxMgr, 0xC, list & 0x7FFFFF);
+        page.exported(kGfxState, 0x58);
+        page.exported(kGfxState, 0x54);
+    }
+
+    // The four cards, two by two: x is the left edge of the first, y the top.
+    void draw_slots(const Page& page, int x, int y) {
+        uint8_t* const rdram = page.rdram;
+        const int lang = language(rdram);
+        if (!g_ready) open_slots(rdram);
+        const bool working = g_state == State::Working;
+        draw_cards(page, x, y);
+        page.font(1);
+        const int height = page.height(), middle = x + kCardWidth + 8;
+        uint32_t text = g_text;
+        for (int i = 0; i < kSlots; i++) {
+            const int centre = card_x(i, x) + kCardWidth / 2, top = card_top(i, y);
+            if (!g_used[i]) page.centred(centre, top - (kCardHeight + height) / 2, 1, kNormal, g_word[kwEmpty][lang]);
+            put_string(rdram, text, (std::to_string(i + 1) + (g_used[i] ? ". " + g_title[i] : ".")).c_str());
+            page.centred(centre, top - kCardHeight - 3 - height, 1, i == g_slot ? kChosen : kNormal, text);
+            text += kTextSize;
+        }
+        const int line = card_top(2, y) - kCardHeight - 8 - 2 * height;
+        if (working) {
+            page.centred(middle, line, 1, kTitle, g_word[g_message][lang]);
+        } else if (g_message >= 0) {
+            page.centred(middle, line, 1, g_message_good ? kTitle : kHeading, g_word[g_message][lang]);
+        } else if (g_used[g_slot]) {
+            put_string(rdram, text, g_when[g_slot].c_str());
+            page.centred(middle, line, 1, kTitle, text);
+        }
+    }
+
+    // What has been pressed since the last frame, as menuslct reads it (player 1).
+    unsigned pressed_keys(const Page& page) {
+        uint8_t* const rdram = page.rdram;
+        if (page.exported(kReplay, 0x24) != 0) return 0;
+        const auto stick = [&](int axis) {
+            recomp_context c = *page.ctx;
+            c.f_odd = &c.f0.u32h;
+            c.r29 = ADD32(c.r29, -0x50);
+            c.r4 = 0;
+            c.r5 = axis;
+            LOOKUP_FUNC(MEM_W(0x2C, (gpr)MEM_W(0, at(kInput))))(rdram, &c);
+            return c.f0.fl;
+        };
+        const float x = stick(0), y = stick(1);
+        const auto held = [&](int mask) { return page.exported(kInput, 0x1C, 0, mask) != 0; };
+        unsigned keys = 0;
+        if (y > 0.5f || held(0x800)) keys |= kUp;
+        if (y < -0.5f || held(0x400)) keys |= kDown;
+        if (x < -0.5f || held(0x200)) keys |= kLeft;
+        if (x > 0.5f || held(0x100)) keys |= kRight;
+        if (held(0x8000) || held(0x1000)) keys |= kAccept;
+        if (held(0x4000)) keys |= kReturn;
+        const unsigned pressed = keys & ~g_held;
+        g_held = keys;
+        return pressed;
+    }
+
+    void say(Word word, bool good) {
+        g_state = State::Choose;
+        g_message = word;
+        g_message_good = good;
+    }
+
+    void start(bool save) {
+        g_state = State::Working;
+        g_message = save ? kwSaving : kwLoading;
+        bar_nx_slot_start(save ? 1 : 0, g_slot);
+    }
+
+    // One frame of a page with slots. True when B was pressed; `accept` when A was, on a slot that can be used.
+    bool update_slots(const Page& page, bool save, bool& accept) {
+        uint8_t* const rdram = page.rdram;
+        accept = false;
+        if (!g_ready) open_slots(rdram);
+        const unsigned pressed = pressed_keys(page);
+        if (g_state == State::Working) {
+            enum { kBusy = 0, kDoneSaving = 1, kNoRoom = 2, kNotAtThisMoment = 3, kUnusable = 4, kDoneLoading = 5 };    // game_slots.cpp
+            switch (bar_nx_slot_result()) {
+                case kBusy: return false;
+                case kDoneSaving: read_slots(rdram); say(kwSaved, true); break;
+                case kNoRoom: say(kwNotSaved, false); break;
+                case kNotAtThisMoment: say(kwNotNow, false); break;
+                case kUnusable: say(kwCannotLoad, false); break;
+                default: say(kwLoading, true); g_message = -1; break;
+            }
+            return false;
+        }
+        if (pressed != 0) g_message = -1;
+        if (pressed & (kLeft | kRight)) g_slot ^= 1;
+        if (pressed & (kUp | kDown)) g_slot ^= 2;
+        if (pressed & kReturn) return true;
+        if (pressed & kAccept) {
+            if (!save && !g_used[g_slot]) say(kwIsEmpty, false);
+            else accept = true;
+        }
+        return false;
+    }
+
+    // ---- Making the pages -------------------------------------------------------------------------
+    enum Native { knSelAction, knSelDraw, knSelUpdate, knSelEnter, knSelExit, knPauseAction, knPauseDraw, knPauseSlots, knPauseUpdate,
+                  knPausePage, knPauseOptions, kNatives };
+    // Which entry of its table each has, and what the game had there.
+    struct Place { bool paused; int index, original; };
+    constexpr Place kPlace[kNatives] = {{false, 3, 0x2F80}, {false, 7, 0x319C}, {false, 10, 0x3284}, {false, 13, 0x38E0}, {false, 14, 0x3AC8},
+                                        {true, 10, 0x21BC}, {true, 18, 0x23A4}, {true, 21, 0x2470}, {true, kStandard, 0x544},
+                                        {true, kDrawPage, 0xEEC}, {true, kDrawOptions, 0x197C}};
+
+    // What the game had there.
+    void original(uint8_t* rdram, recomp_context* ctx, Native which) {
+        const Place& place = kPlace[which];
+        LOOKUP_FUNC((int32_t)(place.paused ? pau(place.original) : sel(place.original)))(rdram, ctx);
+    }
+
+    void put_item(uint8_t* rdram, uint32_t items, int row, int kind, int action, const uint32_t text[3]) {
+        const gpr item = at(items + (uint32_t)row * kItemSize);
+        MEM_H(kKind, item) = (int16_t)kind;
+        MEM_H(kEnabled, item) = 1;
+        MEM_H(kAction, item) = (int16_t)action;
+        MEM_H(6, item) = 2;
+        for (int l = 0; l < 3; l++) MEM_W(kText + l * 4, item) = (int32_t)text[l];
+    }
+
+    void copy_item(uint8_t* rdram, uint32_t to, int to_row, uint32_t from, int from_row) {
+        for (int i = 0; i < kItemSize; i += 4) MEM_W(to_row * kItemSize + i, at(to)) = MEM_W(from_row * kItemSize + i, at(from));
+    }
+
+    struct PageSpec { uint32_t node, items, previous; int count, alignment, x, y, update, draw, enter, exit; };
+    void put_page(uint8_t* rdram, const PageSpec& p) {
+        const gpr node = at(p.node), list = at(p.node + kNodeSize), pos = at(p.node + kNodeSize + kListSize);
+        MEM_H(0, node) = 1;
+        MEM_H(2, node) = 0;
+        MEM_W(kPrevious, node) = (int32_t)p.previous;
+        MEM_W(kList, node) = (int32_t)list;
+        MEM_W(kPos, node) = (int32_t)pos;
+        MEM_H(kUpdate, node) = (int16_t)p.update;
+        MEM_H(kDraw, node) = (int16_t)p.draw;
+        MEM_H(kEnter, node) = (int16_t)p.enter;
+        MEM_H(kExit, node) = (int16_t)p.exit;
+        MEM_W(kFontId, node) = 1;
+        MEM_W(kSpacing, node) = 4;
+        MEM_W(kShown, node) = 1;
+        MEM_H(kCount, list) = (int16_t)p.count;
+        MEM_H(kAlignment, list) = (int16_t)p.alignment;
+        MEM_H(kSelected, list) = 0;
+        MEM_H(6, list) = 0;
+        MEM_W(kItems, list) = (int32_t)p.items;
+        MEM_H(0, pos) = (int16_t)p.x;
+        MEM_H(2, pos) = (int16_t)p.y;
+    }
+
+    void put_native(uint8_t* rdram, bool paused);
+
+    bool as_expected(uint8_t* rdram, uint32_t list, int count, uint32_t items, const char* name) {
+        if (MEM_H(kCount, at(list)) == count && (uint32_t)MEM_W(kItems, at(list)) == items) return true;
+        std::fprintf(stderr, "[bar] menus: the %s list is not where it should be; it stays as it is\n", name);
+        return false;
+    }
+
+    // Whether a module is in memory: its address stays when it has left, so by the list of its Options. The items are its own,
+    // this version's, or those of version 1.0 (`before`).
+    bool in_memory(uint8_t* rdram, int section, int list, int items, int count, uint32_t now, uint32_t before) {
+        const uint32_t base = (uint32_t)section_addresses[section];
+        if (base - 0x80000000u >= 0x700000u) return false;
+        const uint32_t there = (uint32_t)MEM_W(kItems, at(base + (uint32_t)list));
+        const int rows = MEM_H(kCount, at(base + (uint32_t)list));
+        return rows >= count && rows <= count + 2 && (there == base + (uint32_t)items || there == now || there == before);
+    }
+    bool menu_in_memory(uint8_t* rdram) { return in_memory(rdram, kSelection, kOptionsList, kOptionsItems, 10, kMenuItems, kMemory); }
+    bool pause_in_memory(uint8_t* rdram) {
+        return in_memory(rdram, kPause, kPauseOptionsList, kPauseOptionsItems, 7, kPauseOptionsRows, kMemory + 0x200);
+    }
+
+    void set_list(uint8_t* rdram, uint32_t list, int count, uint32_t items) {
+        MEM_H(kCount, at(list)) = (int16_t)count;
+        MEM_W(kItems, at(list)) = (int32_t)items;
+    }
+
+    void put_more_items(uint8_t* rdram, int action) {
+        for (int i = 0; i < 10; i++) put_item(rdram, kMoreItems, i, 1, action, g_word[i < kMoreRows ? kwResolution + i : kwResolution]);
+    }
+
+    constexpr int kMoreRow = 4;         // in both Options: after Speech, Effects, Music and Sound
+    constexpr int kMainRow = 5;         // after One Player, Two Player, Beetle Battle, Options and Records
+
+    void install_menu(uint8_t* rdram) {
+        put_words(rdram);
+        if (as_expected(rdram, sel(kOptionsList), 10, sel(kOptionsItems), "options")) {
+            for (int row = 0; row < 10; row++) copy_item(rdram, kMenuItems, row < kMoreRow ? row : row + 1, sel(kOptionsItems), row);
+            put_item(rdram, kMenuItems, kMoreRow, 0, kPlace[knSelAction].index, g_word[kwMoreOptions]);
+            set_list(rdram, sel(kOptionsList), 11, kMenuItems);
+            MEM_W(4, at(sel(kHeadingRows))) = 5;        // Graphics and Setup go down with their rows
+            MEM_W(8, at(sel(kHeadingRows))) = 9;
+        }
+        if (as_expected(rdram, sel(kMainList), 5, sel(kMainItems), "main menu")) {
+            for (int row = 0; row < 5; row++) copy_item(rdram, kMainMenuItems, row, sel(kMainItems), row);
+            put_item(rdram, kMainMenuItems, kMainRow, 0, kPlace[knSelAction].index, g_word[kwLoadState]);
+            MEM_H(6, at(kMainMenuItems + kMainRow * kItemSize)) = 0;
+            set_list(rdram, sel(kMainList), 6, kMainMenuItems);
+            MEM_W(kSpacing, at(sel(kMainNode))) = 3;    // closer together, and higher
+            MEM_H(2, at(sel(kMainPos))) = 152;
+        }
+        put_more_items(rdram, kPlace[knSelAction].index);
+        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 58, 162, kPlainUpdate, kPlace[knSelDraw].index,
+                         kPlace[knSelEnter].index, kPlace[knSelExit].index});
+        put_page(rdram, {kMenuLoad, kMoreItems, sel(kMainNode), 0, 1, 0, 0, kPlace[knSelUpdate].index, kPlace[knSelDraw].index,
+                         kPlace[knSelEnter].index, kPlace[knSelExit].index});
+        put_native(rdram, false);
+        MEM_W(0, at(kMark)) = (int32_t)kMarkValue;
+    }
+
+    // A pause menu's rows: Continue and Restart, the two new ones, the rest; in a Beetle Battle also Options.
+    void add_state_rows(uint8_t* rdram, uint32_t to, uint32_t from, int count, bool options) {
+        const int action = kPlace[knPauseAction].index;
+        int row = 0;
+        for (int i = 0; i < count; i++) {
+            if (i == count - 1 && options) put_item(rdram, to, row++, 0, action, g_word[kwOptions]);
+            copy_item(rdram, to, row++, from, i);
+            if (i == 1) {
+                put_item(rdram, to, row++, 0, action, g_word[kwLoadState]);
+                put_item(rdram, to, row++, 0, action, g_word[kwSaveState]);
+            }
+        }
+    }
+    enum { kLoadRow = 2, kSaveRow = 3, kTrackRow = 4, kBattleOptionsRow = 5 };
+    enum { kDisplayRow = 5, kMapRow = 6, kSpeedRow = 7, kRumbleRow = 8 };
+
+    void install_pause(uint8_t* rdram) {
+        put_words(rdram);
+        const int action = kPlace[knPauseAction].index, draw = kPlace[knPauseDraw].index;
+        const bool battle = MEM_W(0xA4, at(kSettings)) == 6;
+        if (as_expected(rdram, pau(kRaceList), 5, pau(kRaceItems), "race's pause")) {
+            add_state_rows(rdram, kRaceRows, pau(kRaceItems), 5, false);
+            set_list(rdram, pau(kRaceList), 7, kRaceRows);
+            MEM_H(2, at(pau(kRacePos))) = 146;
+        }
+        if (as_expected(rdram, pau(kBattleList), 4, pau(kBattleItems), "battle's pause")) {
+            add_state_rows(rdram, kBattleRows, pau(kBattleItems), 4, true);
+            set_list(rdram, pau(kBattleList), 7, kBattleRows);
+            MEM_H(2, at(pau(kBattlePos))) = 146;
+        }
+        if (as_expected(rdram, pau(kPauseOptionsList), 7, pau(kPauseOptionsItems), "pause options")) {
+            for (int row = 0; row < 7; row++) copy_item(rdram, kPauseOptionsRows, row < kMoreRow ? row : row + 1, pau(kPauseOptionsItems), row);
+            put_item(rdram, kPauseOptionsRows, kMoreRow, 0, action, g_word[kwMoreOptions]);
+            put_item(rdram, kPauseOptionsRows, kRumbleRow, 1, action, g_word[kwIntensity]);
+            // Display, Map and Speed are the race's instruments.
+            for (int row = kDisplayRow; battle && row <= kSpeedRow; row++) MEM_H(row * kItemSize + kEnabled, at(kPauseOptionsRows)) = 2;
+            set_list(rdram, pau(kPauseOptionsList), 9, kPauseOptionsRows);
+            MEM_H(2, at(pau(kPauseOptionsPos))) = battle ? 140 : 160;
+            if (battle) MEM_W(kPrevious, at(pau(kPauseOptionsNode))) = (int32_t)pau(kBattleNode);
+        }
+        const uint32_t root = battle ? pau(kBattleNode) : pau(kRaceNode), options = pau(kPauseOptionsNode);
+        put_more_items(rdram, action);
+        for (int port = 0; port < 4; port++) put_item(rdram, kRumbleRows, port, 1, action, g_word[kwController1 + port]);
+        const uint32_t sure = (uint32_t)MEM_W(kItems, at(list_of(rdram, pau(kSureNode))));
+        for (int i = 0; i < 2; i++) {       // Yes and No
+            copy_item(rdram, kSureRows, i, sure, i);
+            MEM_H(i * kItemSize + kAction, at(kSureRows)) = (int16_t)action;
+        }
+        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 150, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseRumble, kRumbleRows, options, 4, 1, 80, 140, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseLoad, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseSave, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseSure, kSureRows, kPauseSave, 2, 0, 160, 100, kStandard, draw, kNothing, kNothing});
+        put_native(rdram, true);
+        MEM_W(0, at(kMark)) = (int32_t)kMarkValue;
+    }
+
+    // ---- The menus --------------------------------------------------------------------------------
+    void go_to(const Game& game, uint32_t node) {
+        uint8_t* const rdram = game.rdram;
+        MEM_W(0, at(sel(kSelFade))) = 0;
+        game.call(func_selection_00402E34);
+        game.call(func_selection_00402E98, node);
+    }
+
+    void sel_action(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, false);
+        const Page page = menu_page(rdram, ctx);
+        if (node == sel(kMainNode) && selected_in(rdram, node) == kMainRow) {
+            go_to(page, kMenuLoad);
+        } else if (node == sel(kOptionsNode) && selected_in(rdram, node) == kMoreRow) {
+            go_to(page, kMenuMore);
+        } else if (node == kMenuMore) {
+            more_step(page, node);
+        } else {
+            original(rdram, ctx, knSelAction);
+        }
+    }
+
+    // The five pictures that the titles of our pages are made of. The game loads those of its own language only.
+    constexpr int kTitleMainMenu = 0x31, kTitleTrackSelect = 0x4A, kTitleRecords = 0x41, kTitleRaceType = 0x3F, kTitleOptions = 0x3D,
+                  kTitleController = 0x18;
+    constexpr int kTitlePictures[] = {kTitleMainMenu, kTitleTrackSelect, kTitleRecords, kTitleRaceType, kTitleOptions, kTitleController};
+
+    // Both have the picture behind Options, which its functions load and free.
+    void sel_enter(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, false);
+        if (node != kMenuMore && node != kMenuLoad) return original(rdram, ctx, knSelEnter);
+        const Game game{rdram, ctx};
+        for (const int id : kTitlePictures) game.call(uvLoadFile, kUVTX, id);
+        g_ready = false;
+        game.call(func_selection_004078D4);
+        if (node == kMenuLoad) open_slots(rdram);
+    }
+    void sel_exit(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, false);
+        if (node != kMenuMore && node != kMenuLoad) return original(rdram, ctx, knSelExit);
+        const Game game{rdram, ctx};
+        for (const int id : kTitlePictures) game.call(uvUnloadFile, kUVTX, id);
+        g_ready = false;
+        game.call(func_selection_00408304);
+    }
+
+    void sel_draw(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, false);
+        if (node != kMenuMore && node != kMenuLoad) return original(rdram, ctx, knSelDraw);
+        const Page page = menu_page(rdram, ctx);
+        page.exported(kGfxState, 0x50);
+        page.exported(kGfxState, 0xC, 0x800000);
+        page.exported(kGfxState, 0x10, 0xBE7C0000u);
+        page.exported(0x80025C14, 0x10, (int32_t)MEM_H(0, at(sel(kBackground))));       // uvsprt: draws one
+        page.exported(kGfxState, 0x54);
+        if (node == kMenuMore) more_draw(page, node, 160, 78);
+        else draw_slots(page, 56, 193);
+        page.exported(kFont, 0x28);
+    }
+
+    void sel_update(uint8_t* rdram, recomp_context* ctx) {
+        if (current(rdram, false) != kMenuLoad) return original(rdram, ctx, knSelUpdate);
+        const Page page = menu_page(rdram, ctx);
+        bool accept = false;
+        if (update_slots(page, false, accept)) {        // B, as func_selection_00401FB0 does it
+            MEM_W(0, at(sel(kSelNext))) = MEM_W(kBack * 4, at(sel(kSelTable)));
+            MEM_W(0, at(sel(kSelGo))) = 1;
+            MEM_W(0, at(sel(kSelFade))) = 1;
+        } else if (accept) {
+            start(false);
+        }
+    }
+
+    // ---- The pause --------------------------------------------------------------------------------
+    // func_pause_00400E48 sets the race's rows by their old numbers: what it says of New Track is on Load State now.
+    void set_rows(uint8_t* rdram) {
+        if ((uint32_t)MEM_W(kItems, at(pau(kRaceList))) == kRaceRows) {
+            const bool championship = MEM_W(0x6F74, at(kSettings)) == 2;
+            MEM_H(kLoadRow * kItemSize + kEnabled, at(kRaceRows)) = 1;
+            MEM_H(kTrackRow * kItemSize + kEnabled, at(kRaceRows)) = championship ? 2 : 1;
+        }
+    }
+
+    int controllers(int ports[4]) {
+        const unsigned there = bar_nx_controllers();
+        int count = 0;
+        for (int port = 0; port < 4; port++) {
+            if (there & (1u << port)) ports[count++] = port;
+        }
+        if (count == 0) ports[count++] = 0;
+        return count;
+    }
+
+    // One row for each controller; with one, its strength is on the Options page itself.
+    void set_rumble_rows(uint8_t* rdram) {
+        int ports[4];
+        const int count = controllers(ports), lang_words = count > 1 ? kwSelectController : kwIntensity;
+        const gpr row = at(kPauseOptionsRows + kRumbleRow * kItemSize), list = at(kPauseRumble + kNodeSize);
+        MEM_H(kKind, row) = count > 1 ? 0 : 1;
+        for (int l = 0; l < 3; l++) MEM_W(kText + l * 4, row) = (int32_t)g_word[lang_words][l];
+        MEM_H(kCount, list) = (int16_t)count;
+        if (MEM_H(kSelected, list) >= count) MEM_H(kSelected, list) = 0;
+        for (int i = 0; i < count; i++) {
+            for (int l = 0; l < 3; l++) MEM_W(i * kItemSize + kText + l * 4, at(kRumbleRows)) = (int32_t)g_word[kwController1 + ports[i]][l];
+        }
+    }
+
+    void rumble_step(const Page& page, uint32_t node, int port) {
+        const int step = turned(page, node);
+        if (step == 0) return;
+        const int before = bar_nx_rumble(port), now = (before / 10 + step) * 10;
+        if (now >= 0 && now <= 100 && now != before) bar_nx_set_rumble(port, now);
+    }
+
+    void open_page(uint8_t* rdram, uint32_t node) {
+        MEM_W(0, at(pau(kPauseNode))) = (int32_t)node;
+        MEM_H(kSelected, at(list_of(rdram, node))) = 0;
+    }
+
+    // In a Beetle Battle the volume bars' two pictures are not loaded.
+    void battle_bars(const Game& game, bool load) {
+        for (const int id : {0x11, 0x12}) game.call(load ? uvLoadFile : uvUnloadFile, kUVTX, id);
+    }
+    bool g_battle_bars = false;
+
+    void pause_action(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, true);
+        const Page page = pause_page(rdram, ctx);
+        const int row = selected_in(rdram, node);
+        const bool battle = node == pau(kBattleNode);
+        if ((battle || node == pau(kRaceNode)) && (row == kLoadRow || row == kSaveRow)) {
+            open_page(rdram, row == kLoadRow ? kPauseLoad : kPauseSave);
+            open_slots(rdram);
+        } else if (battle && row == kBattleOptionsRow) {
+            page.call(func_pause_004020F0);
+        } else if (node == pau(kPauseOptionsNode) && row == kMoreRow) {
+            open_page(rdram, kPauseMore);
+        } else if (node == pau(kPauseOptionsNode) && row == kRumbleRow) {
+            int ports[4];
+            if (controllers(ports) == 1) {
+                if (MEM_H(kRumbleRow * kItemSize + kKind, at(kPauseOptionsRows)) == 1) rumble_step(page, node, ports[0]);
+            } else {
+                set_rumble_rows(rdram);
+                open_page(rdram, kPauseRumble);
+            }
+        } else if (node == kPauseMore) {
+            more_step(page, node);
+        } else if (node == kPauseRumble) {
+            int ports[4];
+            if (row >= 0 && row < controllers(ports)) rumble_step(page, node, ports[row]);
+        } else if (node == kPauseSure) {
+            page.call(func_pause_0040048C);     // back to the slots
+            g_held = ~0u;
+            if (row == 0) start(true);
+        } else {
+            original(rdram, ctx, knPauseAction);
+        }
+    }
+
+    void pause_slots(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, true);
+        if (node != kPauseLoad && node != kPauseSave) return original(rdram, ctx, knPauseSlots);
+        const Page page = pause_page(rdram, ctx);
+        const bool save = node == kPauseSave;
+        bool accept = false;
+        if (update_slots(page, save, accept)) {
+            g_ready = false;
+            MEM_B(1, at(pau(kPauseLatch))) = 1;         // the B that is still held is not for the page before
+            page.call(func_pause_0040048C);
+            MEM_H(kSelected, at(list_of(rdram, current(rdram, true)))) = save ? kSaveRow : kLoadRow;
+        } else if (accept && save && g_used[g_slot]) {
+            open_page(rdram, kPauseSure);
+            MEM_H(kSelected, at(list_of(rdram, kPauseSure))) = 1;       // No
+            MEM_B(0, at(pau(kPauseLatch))) = 1;
+        } else if (accept) {
+            start(save);
+        }
+    }
+
+    // The standard update, for every page that does not have its own.
+    void pause_update(uint8_t* rdram, recomp_context* ctx) {
+        set_rows(rdram);
+        const uint32_t node = current(rdram, true);
+        if (node == pau(kPauseOptionsNode)) set_rumble_rows(rdram);
+        original(rdram, ctx, knPauseUpdate);
+        const uint32_t now = current(rdram, true);
+        if (node == now) return;
+        const uint32_t options = pau(kPauseOptionsNode);
+        if (now == options && (node == kPauseMore || node == kPauseRumble)) {
+            MEM_H(kSelected, at(list_of(rdram, now))) = node == kPauseMore ? kMoreRow : kRumbleRow;
+        }
+        const bool wanted = MEM_W(0xA4, at(kSettings)) == 6 && (now == options || now == kPauseRumble || now == kPauseMore);
+        if (wanted != g_battle_bars) {
+            g_battle_bars = wanted;
+            battle_bars(Game{rdram, ctx}, wanted);
+        }
+    }
+
+    void pause_page_draw(uint8_t* rdram, recomp_context* ctx) {
+        set_rows(rdram);
+        original(rdram, ctx, knPausePage);
+    }
+
+    void draw_backdrop(const Page& page, uint32_t title, int y, int alpha = 0x80) {
+        page.exported(kFont, 0x28);     // the race's words, so that there is room for the page's: the font keeps 49
+        page.box(0x16, 0xE1, 0x12A, 0x10, {0, 0, 0}, alpha);
+        page.centred(0xA0, y, 0, kTitle, title);
+    }
+
+    void bar(const Page& page, int value, int of, int x, int y) { page.call(func_pause_004026C4, value, of, x, y - 1); }
+
+    void begin_bars(const Page& page) {
+        page.exported(kGfxState, 0x50);
+        page.exported(kGfxState, 0xC, 0x800000);
+        page.exported(kGfxState, 0x10, 0xBE7C0000u);
+    }
+
+    // Options in the pause: func_pause_0040197C with two rows more.
+    void pause_options(uint8_t* rdram, recomp_context* ctx) {
+        const Page page = pause_page(rdram, ctx);
+        const uint32_t node = pau(kPauseOptionsNode), items = list_of(rdram, node) != 0 ? (uint32_t)MEM_W(kItems, at(list_of(rdram, node))) : 0;
+        if (items != kPauseOptionsRows) return original(rdram, ctx, knPauseOptions);
+        set_rumble_rows(rdram);
+        const int lang = language(rdram), selected = selected_in(rdram, node);
+        const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
+        const auto setting = [rdram](int offset) { return (int)MEM_BU(offset, at(kSettings)); };
+        const bool display = setting(0x17C) != 0;
+        if (MEM_H(kMapRow * kItemSize + kEnabled, at(items)) != 2) MEM_H(kMapRow * kItemSize + kEnabled, at(items)) = display ? 1 : 0;
+
+        page.font(1);
+        const int height = page.height(), row_height = height + 4;
+        const int left = MEM_H(0, pos), x = left + page.width(pau(kColumn));
+        int y[9], next = MEM_H(2, pos);
+        for (int row = 0; row < 9; row++) {
+            y[row] = next;
+            if (MEM_H(row * kItemSize + kEnabled, at(items)) != 2) next -= row_height;
+        }
+        draw_backdrop(page, (uint32_t)MEM_W(lang * 4, at(pau(kOptionsTitles))), MEM_H(2, pos) + 2 * height - 4);
+
+        int ports[4];
+        const bool one = controllers(ports) == 1;
+        begin_bars(page);
+        constexpr int kVolumes[3] = {0x20, 0x1C, 0x18};     // Speech, Effects, Music
+        for (int row = 0; row < 3; row++) bar(page, MEM_W(kVolumes[row], at(kSettings)), 8, x, y[row]);
+        if (one) bar(page, bar_nx_rumble(ports[0]) / 10, 10, x, y[kRumbleRow]);
+        page.exported(kGfxState, 0x54);
+
+        const auto value = [&](int row, uint32_t text) {
+            if (MEM_H(row * kItemSize + kEnabled, at(items)) != 2) page.text(x, y[row], 1, row == selected ? kChosen : kNormal, text);
+        };
+        const auto word = [&](int index, bool first) { return (uint32_t)MEM_W(lang * 0x20 + index * 8 + (first ? 0 : 4), at(pau(kValues))); };
+        value(3, word(0, setting(0x178) != 0));
+        value(kDisplayRow, word(1, display));
+        value(kMapRow, (uint32_t)MEM_W((lang * 3 + (display ? setting(0x17B) : 0)) * 4, at(pau(kMaps))));
+        value(kSpeedRow, word(3, setting(0x179) != 0));
+
+        const auto heading = [&](int row, uint32_t text) {
+            page.font(1);
+            page.text(left - page.width(text) - 10, y[row], 1, kHeading, text);
+        };
+        heading(0, (uint32_t)MEM_W(lang * 8, at(pau(kHeadings))));
+        heading(kMoreRow, g_word[kwVideo][lang]);
+        if (MEM_H(kDisplayRow * kItemSize + kEnabled, at(items)) != 2) heading(kDisplayRow, (uint32_t)MEM_W(lang * 8 + 4, at(pau(kHeadings))));
+        heading(kRumbleRow, g_word[kwRumble][lang]);
+        page.exported(kFont, 0x28);     // and again: the names are still to come
+    }
+
+    void pause_draw(uint8_t* rdram, recomp_context* ctx) {
+        const uint32_t node = current(rdram, true);
+        const Page page = pause_page(rdram, ctx);
+        const int lang = language(rdram);
+        constexpr int kTitleY = 198;
+        if (node == kPauseMore) {
+            draw_backdrop(page, g_word[kwMoreOptions][lang], kTitleY - 14);
+            more_draw(page, node, 160, 60);
+        } else if (node == kPauseLoad || node == kPauseSave) {
+            draw_backdrop(page, g_word[node == kPauseLoad ? kwLoadState : kwSaveState][lang], kTitleY, 0xB4);
+            draw_slots(page, 56, 189);
+        } else if (node == kPauseSure) {
+            draw_backdrop(page, (uint32_t)MEM_W(lang * 4, at(pau(kSureTitles))), 124);
+        } else if (node == kPauseRumble) {
+            draw_backdrop(page, g_word[kwRumble][lang], kTitleY - 24);
+            set_rumble_rows(rdram);
+            int ports[4];
+            const int count = controllers(ports);
+            const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
+            page.font(1);
+            const int row_height = page.height() + 4, x = MEM_H(0, pos) + page.width(g_word[kwController4][lang]) + 16;
+            begin_bars(page);
+            for (int i = 0; i < count; i++) bar(page, bar_nx_rumble(ports[i]) / 10, 10, x, MEM_H(2, pos) - i * row_height);
+            page.exported(kGfxState, 0x54);
+        } else {
+            original(rdram, ctx, knPauseDraw);
+        }
+    }
+
+    void put_native(uint8_t* rdram, bool paused) {
+        constexpr recomp_func_t* kFunctions[kNatives] = {sel_action, sel_draw, sel_update, sel_enter, sel_exit, pause_action, pause_draw,
+                                                         pause_slots, pause_update, pause_page_draw, pause_options};
+        for (int i = 0; i < kNatives; i++) {
+            const uint32_t address = kNative + (uint32_t)i * 4;
+            recomp::overlays::add_loaded_function((int32_t)address, kFunctions[i]);
+            if (kPlace[i].paused == paused) MEM_W(kPlace[i].index * 4, at(paused ? pau(kPauseTable) : sel(kSelTable))) = (int32_t)address;
+        }
+    }
+
+    // ---- Options in the menus: the values ---------------------------------------------------------
+    int g_selected = -1, g_cheats_row = 0;
+
+    bool has_row(uint8_t* rdram) { return (uint32_t)MEM_W(kItems, at(sel(kOptionsList))) == kMenuItems; }
+
+    // The titles of the menus' pages are pictures, the lowest row first. Ours are put together from the letters of others.
+    struct Letters { int picture, from, to, up; };      // columns; how much higher its letters have to go
+    void draw_title(const Game& game, const Letters* letters, int count, int x) {
+        uint8_t* const rdram = game.rdram;
+        struct Size { int id, width, height; };
+        constexpr Size kSizes[] = {{kTitleMainMenu, 76, 19}, {kTitleTrackSelect, 81, 20}, {kTitleRecords, 58, 17}, {kTitleRaceType, 63, 16},
+                                   {kTitleOptions, 58, 18}, {kTitleController, 77, 18}};
+        // func_selection_00413FC4
+        game.exported(kGfxState, 0x50);
+        game.exported(kGfxState, 0xC, 0x800000);
+        game.exported(kGfxState, 0x10, 0x1E600000);
+        for (int i = 0; i < count; i++) {
+            const Letters& l = letters[i];
+            const int width = l.to - l.from;
+            for (const Size& size : kSizes) {
+                if (size.id != l.picture || l.picture == 0) continue;
+                game.exported(kGfxState, 0x14, l.picture);
+                // The function starts one column to the right and draws one more than it is told.
+                const float w = (float)size.width, u = (float)(l.from - 1) / w;
+                game.exported(kGfxState, 0x5C, x, x + width - 1, 0xCE + l.up, 0xCE + l.up + size.height - 1, u, u + (float)width / w, 0.0f, 1.0f);
+            }
+            x += width;
+        }
+        game.exported(kGfxState, 0x54);
+    }
+}
+
+// __entrypoint_func_selection_400000 and __entrypoint_func_pause_400000: the modules have just been loaded.
+extern "C" void bar_menus_menu_loaded(uint8_t* rdram) {
+    g_ready = false;
+    install_menu(rdram);
+}
+extern "C" void bar_menus_pause_loaded(uint8_t* rdram) {
+    g_ready = g_battle_bars = false;
+    install_pause(rdram);
+}
+
+// bar_savestate.cpp: before the game is copied (true when something was put aside) and after. A state saved from the page Save
+// State goes on in the pause menu, and does not have the slots' pictures in it.
+namespace {
+    uint32_t g_aside_node = 0;
+    int g_aside_selected = 0;
+}
+extern "C" void bar_menus_saving(uint8_t* rdram, int done) {
+    if (done == 0) {
+        g_aside_node = 0;
+        if (MEM_W(0, at(kMark)) == (int32_t)kMarkValue && pause_in_memory(rdram)) {
+            const uint32_t node = current(rdram, true);
+            if (node == kPauseLoad || node == kPauseSave || node == kPauseSure) {
+                const uint32_t root = (uint32_t)MEM_W(kPrevious, at(kPauseSave)), list = list_of(rdram, root);
+                g_aside_node = node;
+                g_aside_selected = MEM_H(kSelected, at(list));
+                MEM_W(0, at(pau(kPauseNode))) = (int32_t)root;
+                MEM_H(kSelected, at(list)) = 0;
+            }
+        }
+        for (uint32_t a = kPictures; g_ready && a < 0x80800000; a += 4) MEM_W(0, at(a)) = 0;
+    } else {
+        if (g_aside_node != 0) {
+            MEM_H(kSelected, at(list_of(rdram, current(rdram, true)))) = (int16_t)g_aside_selected;
+            MEM_W(0, at(pau(kPauseNode))) = (int32_t)g_aside_node;
+        }
+        if (g_ready) read_slots(rdram);
+    }
+}
+
+// After a state has been put back, perhaps one of version 1.0 or before: that had only a Resolution row in the two Options.
+extern "C" void bar_menus_state_loaded(uint8_t* rdram) {
+    const bool ours = MEM_W(0, at(kMark)) == (int32_t)kMarkValue;
+    g_ready = false;
+    g_state = State::Choose;
+    g_message = -1;
+    g_battle_bars = false;
+    put_words(rdram);
+    if (menu_in_memory(rdram)) {
+        if (!ours) {
+            constexpr int kCheats = 9 * kItemSize + kEnabled;
+            if (MEM_H(kCount, at(sel(kOptionsList))) == 11) {
+                MEM_H(kCheats, at(sel(kOptionsItems))) = MEM_H(kCheats + kItemSize, at((uint32_t)MEM_W(kItems, at(sel(kOptionsList)))));
+            }
+            set_list(rdram, sel(kOptionsList), 10, sel(kOptionsItems));
+            install_menu(rdram);
+        } else {
+            put_native(rdram, false);
+        }
+    }
+    if (pause_in_memory(rdram)) {
+        if (!ours) {
+            set_list(rdram, pau(kPauseOptionsList), 7, pau(kPauseOptionsItems));
+            install_pause(rdram);
+        } else {
+            put_native(rdram, true);
+            const uint32_t node = current(rdram, true);
+            g_battle_bars = MEM_W(0xA4, at(kSettings)) == 6 && (node == pau(kPauseOptionsNode) || node == kPauseMore || node == kPauseRumble);
+        }
+    }
+}
+
+// func_selection_00413FC4: the title of a page of the menus. 1 when it has been drawn here.
+extern "C" int bar_menus_title(uint8_t* rdram, recomp_context* ctx) {
+    constexpr int R = kTitleRecords, C = kTitleController, T = kTitleTrackSelect, E = kTitleRaceType, M = kTitleMainMenu, O = kTitleOptions;
+    // L (with the left edge of the R) O A D, S T A T E; M O R E, OPTIONS
+    constexpr Letters kLoadTitle[] = {{R, 1, 5, 1}, {C, 48, 53, 0}, {C, 39, 47, 0}, {T, 17, 24, 0}, {R, 37, 44, 1}, {R, 50, 54, 1}, {0, 0, 1, 0},
+                                      {T, 40, 47, 0}, {C, 28, 33, 0}, {T, 17, 24, 0}, {C, 28, 33, 0}, {E, 24, 32, 1}};
+    constexpr Letters kMoreTitle[] = {{M, 0, 14, 0}, {C, 39, 47, 0}, {C, 33, 39, 0}, {E, 24, 32, 1}, {O, 3, 58, 0}};
+    const uint32_t node = current(rdram, false);
+    if (node == kMenuLoad) draw_title({rdram, ctx}, kLoadTitle, sizeof(kLoadTitle) / sizeof(*kLoadTitle), 0x2D);
+    else if (node == kMenuMore) draw_title({rdram, ctx}, kMoreTitle, sizeof(kMoreTitle) / sizeof(*kMoreTitle), 0x2B);
+    else return 0;
+    return 1;
+}
+
+// func_selection_004078D4 opens the options page and shows the last row, Cheats, by its number (9).
+extern "C" void bar_menus_open(uint8_t* rdram, int done) {
+    if (!has_row(rdram)) return;
+    const gpr items = at(kMenuItems);
+    constexpr int kHiddenAs = 9 * kItemSize + kEnabled, kCheats = 10 * kItemSize + kEnabled;
+    if (done == 0) {
+        g_cheats_row = MEM_H(kHiddenAs, items);
+        MEM_H(kHiddenAs, items) = 0x55;
+    } else {
+        if (MEM_H(kHiddenAs, items) != 0x55) MEM_H(kCheats, items) = MEM_H(kHiddenAs, items);
+        MEM_H(kHiddenAs, items) = (int16_t)g_cheats_row;
+        // Back from More Options: on its row.
+        if (current(rdram, false) == sel(kOptionsNode) && (uint32_t)MEM_W(0x21D20, at(sel(0))) == kMenuMore) {
+            MEM_H(kSelected, at(sel(kOptionsList))) = kMoreRow;
+        }
+    }
+}
+
+// func_selection_0040705C, the values: first thing and last thing. Between them the selection is as without the new row.
+extern "C" void bar_menus_draw(uint8_t* rdram, recomp_context* ctx, int done) {
+    const gpr list = at(sel(kOptionsList));
+    if (done == 0) {
+        g_selected = -1;
+        if (!has_row(rdram)) return;
+        g_selected = MEM_H(kSelected, list);
+        if (g_selected == kMoreRow) MEM_H(kSelected, list) = 100;
+        else if (g_selected > kMoreRow) MEM_H(kSelected, list) = (int16_t)(g_selected - 1);
+    } else if (g_selected >= 0) {
+        MEM_H(kSelected, list) = (int16_t)g_selected;
+        // The heading of the new row, as the function draws the other three.
+        const Page page = menu_page(rdram, ctx);
+        const gpr pos = at((uint32_t)MEM_W(kPos, at(sel(kOptionsNode))));
+        const uint32_t text = g_word[kwVideo][language(rdram)];
+        page.font(0xB);
+        const int width = page.width(text);
+        page.font(1);
+        page.text(MEM_H(0, pos) - width - 10, MEM_H(2, pos) - kMoreRow * (page.height() + 4), 0xB, kTitle, text);
+        page.exported(kFont, 0x28);
+    }
+}
+
+// The same function, where it has just greyed Map out by its number while Display is off: that is the row after it now.
+extern "C" void bar_menus_flags(uint8_t* rdram) {
+    if (has_row(rdram)) {
+        constexpr int kSet = 5 * kItemSize + kEnabled;
+        const gpr items = at(kMenuItems);
+        MEM_H(kSet + kItemSize, items) = MEM_H(kSet, items);
+        MEM_H(kSet, items) = 1;
+    }
+}
+
+// The same function, after each value from Sound (0) on, with the height of the next one: the new row has none.
+extern "C" int bar_menus_value(uint8_t* rdram, int index, int y, int row_height) {
+    return index == 0 && has_row(rdram) ? y - row_height : y;
+}
+
+#else
+
+extern "C" void bar_menus_menu_loaded(uint8_t*) {}
+extern "C" void bar_menus_pause_loaded(uint8_t*) {}
+extern "C" void bar_menus_saving(uint8_t*, int) {}
+extern "C" void bar_menus_state_loaded(uint8_t*) {}
+extern "C" int bar_menus_title(uint8_t*, recomp_context*) { return 0; }
+extern "C" void bar_menus_open(uint8_t*, int) {}
+extern "C" void bar_menus_draw(uint8_t*, recomp_context*, int) {}
+extern "C" void bar_menus_flags(uint8_t*) {}
+extern "C" int bar_menus_value(uint8_t*, int, int y, int) { return y; }
+
+#endif

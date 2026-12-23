@@ -2,7 +2,7 @@
 //
 // A plain key=value file. Missing keys keep their defaults (platform.h), unknown keys are ignored,
 // and the file is rewritten with every key on each start, so new options show up in it - and when the
-// game's own Options menu changes one (Resolution, src/main/bar_resolution.cpp).
+// game's own menus change one (src/main/bar_menus.cpp).
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -58,12 +58,11 @@ namespace {
         {"rumble_3", &bar::nx::Settings::rumble_3, 0, 100, "The same for player 3"},
         {"rumble_4", &bar::nx::Settings::rumble_4, 0, 100, "The same for player 4"},
         {"antialias", &bar::nx::Settings::antialias, 0, 1,
-         "1 = smooth the edges of the 3D picture, 0 = leave them as drawn; also in the port's menu"},
+         "1 = smooth the edges of the 3D picture, 0 = leave them as drawn; also in Options, More Options"},
         {"hd_textures", &bar::nx::Settings::hd_textures, 0, 1,
-         "1 = use the HD textures in hd_textures.bin when it is there; also in the port's menu"},
+         "1 = use the HD textures in hd_textures.bin when it is there; also in Options, More Options"},
         {"shader", &bar::nx::Settings::shader, 0, bar::nx::kScreenFilters - 1,
-         "The picture as on an old television: 0 = off, 1 = Scanlines, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
-         " 5 = HD Vivid; also in the port's menu"},
+         "Not used in this version: the picture is never filtered"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
          "How far away trees, fences and hills appear, in percent: 100 = as on the N64; more costs speed"},
     };
@@ -242,7 +241,7 @@ void bar::nx::set_widescreen(bool on) {
 }
 
 int bar::nx::screen_filter_now() {
-    return g_shader.load(std::memory_order_relaxed);
+    return kShadersEnabled ? g_shader.load(std::memory_order_relaxed) : 0;
 }
 
 void bar::nx::set_screen_filter(int filter) {
@@ -260,7 +259,7 @@ void bar::nx::settings_poll() {
         for (int port = 0; port < 4; port++) g_settings.*kRumble[port] = rumble_now(port);
         g_settings.antialias = antialias_now() ? 1 : 0;
         g_settings.hd_textures = hd_textures_now() ? 1 : 0;
-        g_settings.shader = screen_filter_now();
+        g_settings.shader = g_shader.load(std::memory_order_relaxed);
         g_settings.widescreen = widescreen_now() ? 1 : 0;
         write_file();
         std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d widescreen=%d saved\n", g_settings.resolution,
@@ -269,7 +268,7 @@ void bar::nx::settings_poll() {
     }
 }
 
-// The Resolution row of the game's Options (src/main/bar_resolution.cpp), on the game's thread.
+// The pages in the game's menus (src/main/bar_menus.cpp), on the game's thread; the resolution also from the port's menu.
 extern "C" int bar_nx_resolution() {
     return bar::nx::resolution_now();
 }
@@ -277,6 +276,27 @@ extern "C" int bar_nx_resolution() {
 extern "C" void bar_nx_set_resolution(int factor) {
     g_resolution.store(factor, std::memory_order_relaxed);
     g_unsaved.store(true);
+}
+
+extern "C" int bar_nx_option(int option) {
+    switch (option) {
+        case 0: return bar::nx::widescreen_now() ? 1 : 0;
+        case 1: return bar::nx::antialias_now() ? 1 : 0;
+        case 2: return bar::nx::hd_textures_now() ? 1 : 0;
+        default: {
+            static const bool there = [] {
+                std::error_code error;
+                return std::filesystem::exists(bar::nx::data_dir() / "hd_textures.bin", error);
+            }();
+            return there ? 1 : 0;
+        }
+    }
+}
+
+extern "C" void bar_nx_set_option(int option, int value) {
+    if (option == 0) bar::nx::set_widescreen(value != 0);
+    if (option == 1) bar::nx::set_antialias(value != 0);
+    if (option == 2) bar::nx::set_hd_textures(value != 0);
 }
 
 // X on the game's controller screen (src/main/bar_controller.cpp), on the game's thread.

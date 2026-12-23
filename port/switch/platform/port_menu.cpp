@@ -1,18 +1,19 @@
-// platform/port_menu.cpp - the port's own menu: - and + held for a second (Z or ZR and Start on the N64 controller).
+// platform/port_menu.cpp - the port's own menu: - and + held for two seconds (Z or ZR and Start on the N64 controller).
 //
 // It pauses the game whatever it is doing: ultramodern stops sending it the console's picture interrupts, so
 // it waits where it waits for every frame. The last picture stays on the screen, presented again with the menu on it
 // (render_gliden64.cpp, menu_overlay.cpp). What is changed here is used at once and kept in settings.ini.
 //
+// Almost all of it is in the game's own menus too (src/main/bar_menus.cpp).
+//
 // Save State and Load State open a page with the four slots (state_slots.cpp), each with a picture, where and when. For the
 // moment it takes the game runs on behind the menu, until it is where a state can be taken or put back
-// (src/main/bar_savestate.cpp); after a load it stays paused until the player is ready.
+// (game_slots.cpp); after a load it stays paused until the player is ready.
 //
 // The main thread runs it (input_switch.cpp) and draws its picture with the CPU, in the game's font; the graphics
 // thread only copies it to the window.
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
@@ -22,16 +23,17 @@
 #include "ultramodern/ultramodern.hpp"
 
 #include "game_font.h"
-#include "main/bar_savestate.h"
 #include "platform.h"
 #include "platform_filters.h"
 #include "port_menu.h"
 #include "state_slots.h"
 
+extern "C" void bar_nx_set_resolution(int factor);      // settings_switch.cpp
+
 namespace {
     using namespace bar::nx;
 
-    enum Kind { kRumble, kAntialias, kHdTextures, kShaders, kAspect, kSave, kLoad, kClose };
+    enum Kind { kRumble, kAntialias, kHdTextures, kResolution, kShaders, kAspect, kSave, kLoad, kClose };
     struct Row { Kind kind; int port; };
 
     std::atomic<bool> g_open{false};
@@ -41,17 +43,13 @@ namespace {
     bool g_have_hd = false;
     // Which page is open, and on the slots' pages what is going on there.
     enum class Page { Main, Save, Load, Ready };
-    enum class Step { Choose, Overwrite, Saving, Loading, Started };
+    enum class Step { Choose, Overwrite, Saving, Loading };
     Page g_page = Page::Main;
     Step g_step = Step::Choose;
     int g_slot = 0;
     std::vector<StateSlot> g_slots;
     std::string g_message;              // under the slots, until the next press
     bool g_message_bad = false;
-    uint64_t g_started_ms = 0;
-    std::atomic<bool> g_wants_picture{false};
-    std::mutex g_state_picture_mutex;
-    std::vector<uint32_t> g_state_picture;
     unsigned g_held = 0;
     uint64_t g_repeat_at = 0;
 
@@ -125,7 +123,7 @@ namespace {
         switch (g_step) {
             case Step::Overwrite: centred(0, width, y, 18.0f, kYellow, "Replace what is in slot " + number + "?   A = Yes   B = No"); break;
             case Step::Saving: centred(0, width, y, 18.0f, kYellow, "Saving..."); break;
-            case Step::Loading: case Step::Started: centred(0, width, y, 18.0f, kYellow, "Loading..."); break;
+            case Step::Loading: centred(0, width, y, 18.0f, kYellow, "Loading..."); break;
             case Step::Choose:
                 if (!g_message.empty()) centred(0, width, y, 18.0f, g_message_bad ? kRed : kGreen, g_message);
                 else centred(0, width, y, 18.0f, kBlue, g_page == Page::Save ? "A = Save here   B = Back" : "A = Load   B = Back");
@@ -134,15 +132,16 @@ namespace {
         show(std::move(p), width, height);
     }
 
+    // Over the race, not over the menu: in the colours of the game's pause.
     void draw_ready() {
         const GameFont& font = game_font();
         const int width = 560, height = 150;
-        std::vector<uint32_t> p = panel(width, height);
+        std::vector<uint32_t> p((size_t)width * height, 0xFF141414u);
         const auto centred = [&](float y, float size, uint32_t colour, const std::string& s) {
             font.draw(p.data(), width, height, width, ((float)width - font.width(s, size)) * 0.5f, y, size, colour, s);
         };
-        centred(36.0f, 26.0f, kYellow, "Slot " + std::to_string(g_slot + 1) + " loaded");
-        centred(92.0f, 21.0f, kText, "Press A to continue");
+        centred(32.0f, 34.0f, 0xFFFFE31Eu, "Slot " + std::to_string(g_slot + 1) + " loaded");
+        centred(94.0f, 21.0f, 0xFF1ECCFBu, "Press A to continue");
         show(std::move(p), width, height);
     }
 
@@ -192,6 +191,12 @@ namespace {
                     name = "HD Graphics Pack";
                     value = !g_have_hd ? "Not Installed" : hd_textures_now() ? "On" : "Off";
                     break;
+                case kResolution: {
+                    static const char* const kNames[] = {"High", "Low", "Medium", "High", "Very High"};    // 0: the screen's own
+                    name = "Resolution";
+                    value = std::string("< ") + kNames[std::clamp(resolution_now(), 0, 4)] + " >";
+                    break;
+                }
                 case kShaders:
                     name = "Shaders";
                     value = std::string("< ") + screen_filter_name(screen_filter_now()) + " >";
@@ -232,10 +237,6 @@ namespace {
     }
 
     // ---- Save states -----------------------------------------------------------------------------
-    uint64_t now_ms() {
-        return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    }
-
     void open_slots(Page page) {
         g_page = page;
         g_step = Step::Choose;
@@ -253,9 +254,7 @@ namespace {
     // The game goes on behind the menu until it answers (port_menu_tick).
     void start_save() {
         g_step = Step::Saving;
-        g_started_ms = now_ms();
-        bar::state::request_save();
-        ultramodern::set_paused(false);
+        slot_job_start(true, g_slot, true);
     }
 
     void slots_keys(unsigned pressed) {
@@ -281,8 +280,8 @@ namespace {
             } else if (!g_slots[g_slot].used) {
                 say("Slot " + std::to_string(g_slot + 1) + " is empty", true);
             } else {
-                g_step = Step::Loading;     // read on the next tick, with this on the screen
-                g_started_ms = now_ms();
+                g_step = Step::Loading;
+                slot_job_start(false, g_slot, true);
             }
         }
     }
@@ -310,6 +309,9 @@ namespace {
             case kHdTextures:
                 if (g_have_hd) set_hd_textures(!hd_textures_now());
                 break;
+            case kResolution:       // the same as in the game's Options
+                bar_nx_set_resolution((std::clamp(resolution_now(), 0, 4) + (resolution_now() == 0 ? 2 : -1) + step + 4) % 4 + 1);
+                break;
             case kShaders:
                 set_screen_filter((screen_filter_now() + step + kScreenFilters) % kScreenFilters);
                 break;
@@ -327,7 +329,7 @@ bool bar::nx::port_menu_open() {
 }
 
 void bar::nx::port_menu_show(unsigned players, unsigned keys, uint64_t now) {
-    if (!ultramodern::is_game_started() || !game_font().loaded()) {
+    if (!ultramodern::is_game_started() || !game_font().loaded() || slot_job_busy()) {
         return;
     }
     g_rows = {{kLoad, 0}, {kSave, 0}};
@@ -336,7 +338,8 @@ void bar::nx::port_menu_show(unsigned players, unsigned keys, uint64_t now) {
     }
     g_rows.push_back({kAntialias, 0});
     g_rows.push_back({kHdTextures, 0});
-    g_rows.push_back({kShaders, 0});
+    g_rows.push_back({kResolution, 0});
+    if (kShadersEnabled) g_rows.push_back({kShaders, 0});
     g_rows.push_back({kAspect, 0});
     g_rows.push_back({kClose, 0});
     g_page = Page::Main;
@@ -349,7 +352,7 @@ void bar::nx::port_menu_show(unsigned players, unsigned keys, uint64_t now) {
     g_repeat_at = now + 400000000ull;
     draw();
     ultramodern::set_paused(true);
-    g_wants_picture.store(true);
+    want_state_picture();
     g_open.store(true);
     std::printf("[bar-nx] menu: open, players %X\n", players);
 }
@@ -404,59 +407,39 @@ void bar::nx::port_menu_keys(unsigned keys, uint64_t now) {
 }
 
 void bar::nx::port_menu_tick() {
-    if (!g_open.load() || (g_step != Step::Saving && g_step != Step::Loading && g_step != Step::Started)) {
+    if (!g_open.load()) {
+        game_slots_tick();
         return;
     }
-    if (g_step == Step::Loading) {
-        if (now_ms() - g_started_ms < 60) return;       // "Loading..." is on the screen first
-        std::vector<uint8_t> data = read_slot_data(g_slot);
-        if (data.empty()) {
-            say("Slot " + std::to_string(g_slot + 1) + " cannot be read", true);
-            draw();
-            return;
-        }
-        g_step = Step::Started;
-        g_started_ms = now_ms();
-        state::request_load(std::move(data));
-        ultramodern::set_paused(false);
+    if (g_step != Step::Saving && g_step != Step::Loading) {
         return;
     }
-    const bool saving = g_step == Step::Saving;
-    state::Progress progress = state::progress();
-    if (progress == state::Progress::Waiting) {
-        // A loading screen can keep the game away from its main loop for a while.
-        if (now_ms() - g_started_ms < 8000 || !state::cancel()) return;
-        ultramodern::set_paused(true);
-        progress = state::Progress::Failed;
+    const std::string slot = "lot " + std::to_string(g_slot + 1);
+    switch (slot_job_tick()) {
+        case SlotResult::Working: return;
+        case SlotResult::Saved:
+            g_slots[g_slot] = read_slot(g_slot);
+            say("Saved in s" + slot, false);
+            break;
+        case SlotResult::NotWritten: say("Not saved: is the SD card full?", true); break;
+        case SlotResult::NotNow: say("Not possible at this moment, try again", true); break;
+        case SlotResult::Unreadable: say("S" + slot + " cannot be read", true); break;
+        case SlotResult::CannotLoad: say("This state cannot be loaded here, try again", true); break;
+        case SlotResult::Loaded:
+            g_step = Step::Choose;
+            g_page = Page::Ready;
+            break;
     }
-    if (progress == state::Progress::Taken) {
-        state::Info info;
-        const std::vector<uint8_t> data = state::take_saved(info);
-        std::vector<uint32_t> picture;
-        {
-            std::lock_guard lock{g_state_picture_mutex};
-            picture = g_state_picture;
-        }
-        const bool ok = write_slot(g_slot, info, picture, data);
-        g_slots[g_slot] = read_slot(g_slot);
-        say(ok ? "Saved in slot " + std::to_string(g_slot + 1) : "Not saved: is the SD card full?", !ok);
-    } else if (progress == state::Progress::Loaded) {
-        g_step = Step::Choose;
-        g_page = Page::Ready;
-    } else {
-        say(saving ? "Not possible at this moment, try again" : "This state cannot be loaded here, try again", true);
-    }
-    state::finish();
     draw();
 }
 
-bool bar::nx::port_menu_wants_picture() {
-    return g_wants_picture.exchange(false);
-}
-
-void bar::nx::port_menu_take_picture(std::vector<uint32_t> pixels) {
-    std::lock_guard lock{g_state_picture_mutex};
-    g_state_picture = std::move(pixels);
+void bar::nx::port_menu_ready(int slot) {
+    g_page = Page::Ready;
+    g_step = Step::Choose;
+    g_slot = slot;
+    g_held = ~0u;           // what is held now does not close it
+    draw();
+    g_open.store(true);
 }
 
 bool bar::nx::port_menu_picture(uint32_t& version, std::vector<uint32_t>& pixels, int& width, int& height) {

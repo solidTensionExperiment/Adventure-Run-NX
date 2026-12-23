@@ -437,6 +437,12 @@ extern "C" void bar_rt64_set_hud_paused(int paused) {
     g_paused.store(paused != 0 ? 1 : 0, std::memory_order_relaxed);
 }
 
+// A race or a Beetle Battle is on the screen, without the pause menu.
+bool bar::nx::driving_now() {
+    const unsigned state = g_game_state.load(std::memory_order_relaxed);
+    return (state == 5 || state == 6) && g_paused.load(std::memory_order_relaxed) == 0;
+}
+
 double bar::nx::last_draw_ms() {
     return g_last_draw_us / 1000.0;
 }

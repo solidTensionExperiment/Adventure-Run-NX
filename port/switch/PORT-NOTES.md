@@ -254,7 +254,7 @@ Shared files compile without `__SWITCH__` as before; the PC build was not made.
 that takes too long*, *HD textures*, *Very High* in *Resolution while playing*, below. The `.nro` is 15,192,270
 bytes, SHA-256 beginning `3bff357a`. **Checked in the host test only**: whether the console stutters less, runs without
 the CPU boost, or holds 30 frames/s at 4x is not known; the `perf:` and `gl:` lines of `bar.log` will tell.
-Six shared files (`events.cpp`, `mesgqueue.cpp`, `threads.cpp`, `os_unimpl_stubs.cpp`, `bar_resolution.cpp`,
+Six shared files (`events.cpp`, `mesgqueue.cpp`, `threads.cpp`, `os_unimpl_stubs.cpp`, `bar_menus.cpp`,
 `config.cpp`) pass a syntax check without `__SWITCH__`; the PC build was not made.
 
 **0.5.8** (2026-12-22, same toolchain): *HD textures: letters, clamped edges, video memory*, *Loading behind the
@@ -662,8 +662,8 @@ picture made from the user's own, `src/main/bar_pad_image.inc`, 114x81, written 
 `resolution` 1 to 4 (4 = 1280x960, shown on a 720-line screen as supersampling, *inference:* on a 1080p television
 nearly pixel for pixel). In the main menu *Very High* is drawn 16 N64 pixels further left: at the column of
 the others its last letter ran into the picture's edge. Seen in English and German in the host test; the French
-one is a pixel wider than the German by the font's widths, and was not looked at. The row is in `src/main/bar_resolution.cpp`
-([rule M](../../docs/technical/07-codegen-fixups-and-patches.md#rule-m--the-resolution-row-in-both-options-pages)),
+one is a pixel wider than the German by the font's widths, and was not looked at. Since 1.1 the row is on a page of its own, in `src/main/bar_menus.cpp`
+([rule M](../../docs/technical/07-codegen-fixups-and-patches.md#rule-m--the-ports-rows-and-pages-in-the-games-menus)),
 drawn with the game's own font and colours. The game thread stores the wish, the graphics thread applies
 it before the next `UpdateScreen()` (`resolution: Nx` in `bar.log`), the main thread writes
 `settings.ini`. No restart is needed: GLideN64 already gives a colour buffer whose scale is not the
@@ -967,7 +967,36 @@ N64's 16 bits (0x00100000 to 0x00800000) in the saved map; for the race `set_mas
 has, and `input_switch.cpp` presses that. The camera stops following an axis that has a function. Host runs: all four chosen
 (`od`), gas on *up* drives (`rs`). A PC build that reads such a save finds no button for them (*inference*).
 
+## The port's options in the game's menus (1.1)
+
+`src/main/bar_menus.cpp`, [rule M](../../docs/technical/07-codegen-fixups-and-patches.md#rule-m--the-ports-rows-and-pages-in-the-games-menus). The user's wish of 2026-12-23: no menu
+laid over the game, and everything as if it had always been there. So the pages are pages of the game, moved through, drawn and closed by its own code, with its two
+fonts, its colours, its shadows, its dark box behind the pause and its film strip in the menus. Only these are the port's:
+
+* **The titles** *Load State* and *More Options* of the menus. The game has its titles as pictures, and none with these words, so they are put together from the letters of
+  others: *Records*, *Controller*, *Track Select*, *Race Type*, *Main Menu* and *Options*, loaded with the page. They are English in every language.
+* **The cards** of the four slots: a display list of its own at `0x807E0000`, the pictures (288x162, RGBA16) at `0x80780000`, zero in every state looked at, both written as zero into
+  a save state. The first version drew the frames with the game's boxes and crashed: each takes a viewport of the frame ([01, *Option pages*](../../docs/technical/01-game-and-rom.md#option-pages)).
+* **The picture** of a slot saved in the pause. The menu is already in the last frame, so while a race is driven a copy of every sixth is kept on the graphics chip (576x324) and read back
+  only when the page opens. *Inference:* one blit in six frames costs little on the console; not measured.
+
+Saving in the pause puts the page itself aside first (`bar_menus_saving`), so the state goes on in the pause menu. Packing and the SD card are the main thread's
+(`game_slots.cpp`); the pause stays on the screen with *Saving...*. A race loaded while it was running waits for A with the port's own page, *Slot n loaded*.
+
+The screen shaders are off in this version (`kShadersEnabled` in `platform_filters.h`), whatever `settings.ini` says; the code stays.
+
+Host runs of 2026-12-23: every page of the race's pause from a state of version 1.0 (`v1`, `v2` with two controllers, `v3` saving, *Are You Sure?*, an empty slot); a Battle's pause with *Options* and saving
+(`w2`, a state of 0.7.0); loading from the main menu, a running race (`w1`) and a paused one (`y4`, back in its pause menu). A language or a championship written into a race's memory crashes in
+its HUD, whose pictures are loaded with the race: that is the test's fault (`x1`, first try); with the HUD off a championship's pause
+has no *New Track* and keeps the rest (`x4`). The pause in German and French, the latter with four controllers (`x1`, `x3`). **Not measured on a console.** The `.nro` is 15,396,864 bytes, SHA-256 beginning `c9892472`; `hd_textures.bin` and `shaders/` did not change.
+A load whose first picture took more than 8 s was reported as failed although the state was in (`z6`, HD textures without the format on the PC); it no longer is.
+Not made on the host: a state of 1.0 taken in the menus (its lists are
+converted by the same code as the pause's).
+
 ## The port's menu (0.5.9)
+
+Since 1.1: held for 2 s, *Resolution* in place of *Shaders*.
+
 
 − and + held for 1 s, at any moment after the notice. It replaces quitting with − and + held for 3 s. Vibration in steps of 10 for each connected
 player, anti-aliasing, the HD textures (*Not Installed* without the file) and *Close Game*, which asks once more. Everything is used at once and kept.

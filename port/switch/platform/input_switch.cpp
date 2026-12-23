@@ -15,7 +15,7 @@
 // can be buttons as well (Custom): stick_buttons below.
 // Nintendo's N64 controller has the game's own buttons: A, B, Z, Start, L, R and C are themselves, and its ZR is
 // 0x40, the other bit that is never set. libnx's pad does not know its style (NpadLagon), so read_n64 does.
-//   Hold - and + together for 1 s for the port's menu (port_menu.cpp); on the N64 controller, Z or ZR and Start.
+//   Hold - and + together for 2 s for the port's menu (port_menu.cpp); on the N64 controller, Z or ZR and Start.
 // settings.ini swap_ab=1 swaps A and B (by position instead of by label), not on the N64 controller.
 // A Beetle Battle, whose buttons are fixed in the game, has gas and brake where Standard has them: battle_buttons.
 // Wheel pattern: tilting the controller moves the analog stick as well while driving (steer_by_tilt).
@@ -44,7 +44,7 @@ namespace {
 
     constexpr int kAnalogMax = 80;           // the N64 stick's usable range
     constexpr int kStickDeadzone = 1700;     // out of 32767 (2500 until 0.5.3)
-    constexpr uint64_t kMenuHoldNs = 1000000000ull;
+    constexpr uint64_t kMenuHoldNs = 2000000000ull;
     // How long one button of the two for the menu waits for the other before the game gets it.
     constexpr uint64_t kComboWaitNs = 100000000ull;
     // A press reaches the game for at least this long. The game reads the controllers once per
@@ -573,6 +573,8 @@ namespace {
         return out;
     }
 
+    std::atomic<unsigned> g_controllers{0}, g_rumble_try{0};
+
     // What the menu understands, from every controller together.
     unsigned menu_keys(uint64_t state) {
         const int x = (int8_t)(uint8_t)(state >> 16), y = (int8_t)(uint8_t)(state >> 24);
@@ -613,11 +615,16 @@ void bar::nx::input_poll() {
         keys |= menu_keys(state);
         states[i] = menu_combo(i, stick_buttons(i, state), now, open);
     }
+    unsigned players = 0;
+    for (int i = 0; i < 4; i++) players |= connected(i) ? 1u << i : 0u;
+    g_controllers.store(players, std::memory_order_relaxed);
+    const unsigned tries = g_rumble_try.exchange(0);
+    for (int i = 0; i < 4; i++) {
+        if (tries & (1u << i)) bar::nx::rumble_test(i);
+    }
     if (was_open) {
         bar::nx::port_menu_keys(keys, now);
     } else if (open) {
-        unsigned players = 0;
-        for (int i = 0; i < 4; i++) players |= connected(i) ? 1u << i : 0u;
         bar::nx::port_menu_show(players, keys, now);
     }
     bar::nx::port_menu_tick();
@@ -646,6 +653,19 @@ extern "C" void bar_pak_motor(int port, bool on) {
         g_rumble[port].written_at.store(armTicksToNs(armGetSystemTick()), std::memory_order_relaxed);
         bar::rumble::motor(port, on);
     }
+}
+
+// Rumble in the pause menu's Options (src/main/bar_menus.cpp), on the game's thread: which players have a controller, and a
+// strength, tried at once.
+extern "C" unsigned bar_nx_controllers() {
+    return g_controllers.load(std::memory_order_relaxed);
+}
+extern "C" int bar_nx_rumble(int port) {
+    return bar::nx::rumble_now(port & 3);
+}
+extern "C" void bar_nx_set_rumble(int port, int percent) {
+    bar::nx::set_rumble(port & 3, percent);
+    g_rumble_try.fetch_or(1u << (port & 3));
 }
 
 // In the HOME menu, and before the program ends.
