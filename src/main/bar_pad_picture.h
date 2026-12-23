@@ -43,8 +43,10 @@ struct BattleParts {
     std::vector<Line> lines;
     std::vector<Letter> letters;
 };
-// The Switch controller there, with the lines from "reverse", "weapon", "gas" and "brake" to Y, B, ZR and ZL.
-void draw_battle(std::vector<uint16_t>& pixels, BattleParts* parts = nullptr);
+// The Switch controller there, with the lines from "reverse", "weapon", "gas" and "brake" to Y, B, ZR and ZL. `write`, if there
+// is one, makes the cover of the four words itself (kBattleWidth x kBattleHeight), at to_x and to_y.
+void draw_battle(std::vector<uint16_t>& pixels, BattleParts* parts = nullptr,
+                 void (*write)(std::vector<float>& white, const BattleParts::Word* words) = nullptr);
 
 // Repaints `pixels` (kWidth x kHeight, RGBA5551). `pale`: in the Custom picture's blue tones.
 void draw(std::vector<uint16_t>& pixels, bool pale);

@@ -164,7 +164,7 @@ index a1cf83d..ebd2c2b 100644
  	f32 getScaleY() const { return m_scaleY; }
  	f32 getAdjustScale() const { return m_adjustScale; }
 diff --git a/src/FrameBuffer.cpp b/src/FrameBuffer.cpp
-index 9d6ba51..2afcc05 100644
+index 9d6ba51..4e7488b 100644
 --- a/src/FrameBuffer.cpp
 +++ b/src/FrameBuffer.cpp
 @@ -656,6 +656,13 @@ void FrameBufferList::destroy() {
@@ -212,18 +212,36 @@ index 9d6ba51..2afcc05 100644
  		pDepthBuffer->initDepthBufferTexture(pCurrent);
  
  		bool goodDepthBufferTexture = false;
-@@ -1330,7 +1354,11 @@ void FrameBufferList::OverscanBuffer::init()
+@@ -1330,7 +1354,15 @@ void FrameBufferList::OverscanBuffer::init()
  	m_enabled = config.frameBufferEmulation.enableOverscan != 0;
  	if (m_enabled)
  		m_FBO = gfxContext.createFramebuffer();
 +	updateGeometry();
 +}
  
++#ifdef BAR_NX_PORT
++extern "C" u32 bar_nx_present_target();
++#endif
++
 +void FrameBufferList::OverscanBuffer::updateGeometry()
 +{
  	DisplayWindow & wnd = dwnd();
  	m_hOffset = (wnd.getScreenWidth() - wnd.getWidth()) / 2;
  	m_vOffset = (wnd.getScreenHeight() - wnd.getHeight()) / 2;
+@@ -1401,6 +1433,13 @@ void FrameBufferList::OverscanBuffer::setInputBuffer(const FrameBuffer *  _pBuff
+ void FrameBufferList::OverscanBuffer::activate()
+ {
+ 	if (!m_enabled) {
++#ifdef BAR_NX_PORT
++		// Switch port: with a screen filter on, the finished picture goes to a texture first (screen_filter.cpp).
++		if (const u32 target = bar_nx_present_target()) {
++			gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, ObjectHandle(target));
++			return;
++		}
++#endif
+ 		gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, ObjectHandle::defaultFramebuffer);
+ 		return;
+ 	}
 diff --git a/src/FrameBuffer.h b/src/FrameBuffer.h
 index 6e06dae..b0b098c 100644
 --- a/src/FrameBuffer.h

@@ -58,7 +58,10 @@ the frames rather than trusting the seconds.
 | `BAR_HOSTTEST_INPUT` | controller script, `start:duration:BUTTONS[:lx:ly[:rx:ry]]` items separated by commas; buttons are Switch names (`A B X Y L R ZL ZR PLUS MINUS R3 UP DOWN LEFT RIGHT`) joined with `+`, sticks -32767..32767 |
 | `BAR_HOSTTEST_PADS` | which controllers there are, a letter for each port: `H` handheld (port 1), `P` Pro Controller, `N` the N64 one, `-` none; unset, `H`. In `BAR_HOSTTEST_INPUT` an item that starts with `2@` is controller 2's; the N64 one also has `CUP CDOWN CLEFT CRIGHT` |
 | `BAR_HOSTTEST_ROUTE` | walks the menus by what they show instead of by the clock: `<page>:<BUTTONS>[*<times>],...`, explained at `route_buttons()` in `libnx_host.cpp`; bar.log has each page as `[hosttest] page` and `screen`. To Coventry Cove: `s2:PLUS*9,1F770:PLUS*9,1F808:A,A:A,3:A,8:A,1:A,5:A,6:A,E:A` |
+| `BAR_HOSTTEST_KEYS` | `<KEY>[*<seconds held>][~<seconds after>] ...`, `.` for none: pressed one after the other once the route is through (and `BAR_HOSTTEST_KEYS_AT` seconds have gone by). A picture after each, `key_<nn>.ppm`, goes to `BAR_HOSTTEST_FRAMES`; the run ends with the last. Independent of how fast the machine is |
 | `BAR_HOSTTEST_RESOLUTION` | `seconds:factor`, changes the resolution that long into the run (a slow host gets to the scene at `1`) |
+| `BAR_HOSTTEST_BURST` | `from:to`: every presented picture between the two seconds, `burst_<time>.ppm` in `BAR_HOSTTEST_FRAMES` |
+| `BAR_HOSTTEST_CLOCKS` | `cpu,gpu[;event@seconds]...`: a console with clocks, whose cores need `cpu` MHz and whose GPU needs `gpu`. Events: `dock`, `undock`, `sysclk`, `nosysclk`, `cpu=MHz`, `gpu=MHz`, `reset`. Unset, there are no clocks. `BAR_HOSTTEST_MARIKO=1`: the newer console |
 | `BAR_HOSTTEST_POKE` | `seconds:address:bytes:value,...` (address and value in hex) writes into the game's memory at a time; 0 bytes prints `value` words instead |
 | `BAR_HOSTTEST_ROM_TEXTURES=<s>` | draws every texture file of the ROM once, with each of its palettes, that long into the run |
 | `BAR_DUMP_PICTURES=<folder>` | writes each picture the port has repainted (controller screen, Custom list, Battle page; that one in parts too, `battle_*`) as raw little-endian RGBA16, `repainted_<name>_<w>x<h>_<tile w>x<tile h>.rgba16` |
@@ -100,6 +103,8 @@ The run writes `bar.log`, `settings.ini`, `mempak_p0.pak` and `shaders/` into th
 the console would. The port sends stdout and stderr to `bar.log`, as on the console, so the
 `[hosttest]` lines are there too: presents per second, audio statistics and any error dialog.
 
+`clock_policy_test.cpp` is a program of its own: `g++ -std=c++17 -I../platform clock_policy_test.cpp` and run it.
+
 `preload.c` (build line at its top) makes long runs short: `WARP="3:92"` runs the process's clocks three times as
 fast until second 92 of the run. `PROF=<file>` samples the graphics thread.
 
@@ -109,7 +114,9 @@ Battle page: `BAR_DUMP_PICTURES=<folder> BAR_HOSTTEST_PADS=HP BAR_HOSTTEST_SECON
 BAR_HOSTTEST_INPUT="6:0.5:A" BAR_HOSTTEST_ROUTE="s2:PLUS*9,1F770:PLUS*9,1F808:DOWN,1F808:DOWN,1F808:A,B:A,2:A,4:A*1"`. Then the "3" and "4" of the
 controller screens' titles, two runs with `BAR_DUMP_TEX=<another folder> BAR_HOSTTEST_PADS=HPPP` and the route
 `...,1F808:DOWN,1F808:DOWN,1F808:DOWN,1F808:A,1F904:UP,1F904:RIGHT,1F904:RIGHT,1F904:A` (one more `RIGHT` for the 4), of which
-only the `11x15` file goes to the dump. To test a pack, put `hd_textures.bin` next to the
+only the `11x15` file goes to the dump. Portuguese: `portuguese=1` in `settings.ini` and both `BAR_DUMP_` variables with `BAR_HOSTTEST_ROM_TEXTURES=5` give the pictures with
+words (25 s; the pack in use, so that only new textures are written), and a walk through *Options* and into a race gives the `accents_*` files.
+To test a pack, put `hd_textures.bin` next to the
 ROM in the run folder and set `BAR_HD_DECODE=1`.
 
 Under gdb the game's timing changes enough to hide timing bugs. To see where a stuck run is, run it

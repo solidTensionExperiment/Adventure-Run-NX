@@ -834,6 +834,43 @@ done
 require "$(count_in_funcs '^        bar_rumble_page(rdram);$')" 1 \
     "no Rumble Pak text after saving" "func_pause_0040423C ... int c1cs = 0;"
 
+# (W) Portuguese (src/main/bar_portuguese.cpp): the strings that the game measures and prints pass through a dictionary, and
+# the fonts it loads get the letters with accents.
+#   * text     top of _uvFontStrWidth ($a0 the font, $a1 the string) and uvFontPrintStr ($a2 the string; the font is the
+#              module's current one, module data 0x9EC)
+#   * letters  before the return of func_uvfontld_rom_00400050, $v0 the font
+font_functions="_uvFontStrWidth
+uvFontPrintStr
+func_uvfontld_rom_00400050"
+font_pattern="$(printf '%s\n' "$font_functions" | sed 's/.*/RECOMP_FUNC void &(/')"
+for f in $(grep -lF -- "$font_pattern" "$RF"/*.c); do
+    if ! grep -q 'BAR WORDS:' "$f"; then
+        awk '
+            /^RECOMP_FUNC void / { fn = $3; sub(/\(.*/, "", fn) }
+            /^    return;/ && fn == "func_uvfontld_rom_00400050" {
+                print "    { /* BAR WORDS: letters (src/main/bar_portuguese.cpp) */"
+                print "        extern void bar_font_loaded(uint8_t*, recomp_context*);"
+                print "        bar_font_loaded(rdram, ctx);"
+                print "    }"
+            }
+            { print }
+            /^    int c1cs = 0;/ && (fn == "_uvFontStrWidth" || fn == "uvFontPrintStr") {
+                print "    { /* BAR WORDS: text (src/main/bar_portuguese.cpp) */"
+                print "        extern uint32_t bar_font_text(uint8_t*, uint32_t, uint32_t);"
+                if (fn == "_uvFontStrWidth") print "        ctx->r5 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r5, (uint32_t)ctx->r4);"
+                else print "        ctx->r6 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r6, (uint32_t)MEM_W(0, (gpr)ADD32(section_addresses[287], 0X9EC)));"
+                print "    }"
+            }
+        ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    fi
+done
+require "$(count_in_funcs '^        ctx->r5 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r5, (uint32_t)ctx->r4);$')" 1 \
+    "the width of a text in Portuguese" "_uvFontStrWidth ... int c1cs = 0;"
+require "$(count_in_funcs '^        ctx->r6 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r6, ')" 1 \
+    "a text in Portuguese" "uvFontPrintStr ... int c1cs = 0;"
+require "$(count_in_funcs '^        bar_font_loaded(rdram, ctx);$')" 1 \
+    "the letters with accents" "func_uvfontld_rom_00400050 ... return;"
+
 # (V) Save states (src/main/bar_savestate.cpp): the top of the game's main loop, func_80000450 at L_8000079C, is where
 # the game's own thread stands between two frames in every screen. Right after the label: $t0 and the saved registers
 # are loaded by then, and a state put back there brings its own.

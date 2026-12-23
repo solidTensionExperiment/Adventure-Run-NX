@@ -7,7 +7,7 @@
 //     BITM  16 bytes for each: s16 width, stride, s, t; u32 image; s16 height, -
 //     FRMT  u32 format, u32 size (1 = 8 bits: 4 of intensity, 4 of alpha)
 //     IMAG  one image for each number in BITM
-// Accented letters have codes of their own; the texts here need none.
+// Accented letters have codes of their own; Portuguese's are made here, as in the game's fonts (src/main/bar_portuguese.cpp).
 //
 // A capital is 19 pixels high in the ROM. It is enlarged with a cubic filter and the edge is made
 // sharp again at the size of the screen, so it keeps its round shape without steps.
@@ -19,10 +19,12 @@
 #include <cstring>
 #include <filesystem>
 
+#include "main/bar_accents.h"
 #include "platform.h"
 
 namespace {
-    constexpr uint32_t kFontOffset = 0x980B7A;   // UVFT file 0 in the USA ROM
+    constexpr uint32_t kMenuFont = 0x980B7A;     // UVFT file 0 in the USA ROM
+    constexpr uint32_t kTitleFont = 0x989CEA;    // file 6, whose letters are those of the titles in pictures
     constexpr uint32_t kFontRoom = 0x8000;       // more than the file has
 
     constexpr float kGap = 1.0f;                 // between letters, in the font's pixels
@@ -33,14 +35,14 @@ namespace {
     int be16(const uint8_t* p) { return (int16_t)(p[0] << 8 | p[1]); }
 
     // The part of the ROM with the font, in the cartridge's byte order; empty if it is not there.
-    Bytes read_rom(const std::filesystem::path& path) {
+    Bytes read_rom(const std::filesystem::path& path, uint32_t offset) {
         Bytes data;
         std::FILE* file = std::fopen(path.string().c_str(), "rb");
         if (file == nullptr) {
             return data;
         }
         uint8_t magic[4] = {};
-        const uint32_t start = kFontOffset & ~3u;
+        const uint32_t start = offset & ~3u;
         if (std::fread(magic, 1, 4, file) == 4 && std::fseek(file, (long)start, SEEK_SET) == 0) {
             data.resize(kFontRoom);
             data.resize(std::fread(data.data(), 1, data.size(), file) & ~(size_t)3);
@@ -54,7 +56,7 @@ namespace {
         for (size_t i = 0; i < data.size(); i++) {
             out[i] = data[i ^ (size_t)swap];
         }
-        out.erase(out.begin(), out.begin() + (kFontOffset - start));
+        out.erase(out.begin(), out.begin() + (offset - start));
         if (std::memcmp(out.data(), "FORM", 4) != 0 || std::memcmp(out.data() + 8, "UVFT", 4) != 0) {
             return {};
         }
@@ -141,15 +143,15 @@ namespace {
     }
 }
 
-bool bar::nx::GameFont::load() {
-    Bytes file = read_rom(data_dir() / "bar.n64.us.z64");
+bool bar::nx::GameFont::load(uint32_t offset) {
+    Bytes file = read_rom(data_dir() / "bar.n64.us.z64", offset);
     if (file.empty()) {
         std::error_code error;
         for (std::filesystem::directory_iterator it(data_dir(), error), end; !error && it != end; it.increment(error)) {
             std::string extension = it->path().extension().string();
             std::transform(extension.begin(), extension.end(), extension.begin(), [](char c) { return (char)(c >= 'A' && c <= 'Z' ? c + 32 : c); });
             if (extension == ".z64" || extension == ".n64" || extension == ".v64") {
-                file = read_rom(it->path());
+                file = read_rom(it->path(), offset);
                 if (!file.empty()) break;
             }
         }
@@ -216,6 +218,27 @@ bool bar::nx::GameFont::load() {
         comma.character = ',';
         std::fill(comma.alpha.begin(), comma.alpha.begin() + comma.width * (comma.height / 2), (uint8_t)0);
         glyphs_.push_back(std::move(comma));
+    }
+
+    struct Source : bar::accents::Font {
+        const GameFont& font;
+        explicit Source(const GameFont& f) : font(f) {}
+        bar::accents::Glyph glyph(unsigned char code) const override {
+            const Glyph* g = font.find((char)code);
+            if (g == nullptr) return {};
+            bar::accents::Glyph out{g->width, g->height, {}};
+            for (const uint8_t a : g->alpha) out.cover.push_back((float)a / 255.0f);
+            return out;
+        }
+    };
+    const std::vector<bar::accents::Letter> letters = bar::accents::letters(Source(*this), false);
+    for (const bar::accents::Letter& letter : letters) {
+        Glyph glyph;
+        glyph.character = (char)letter.code;
+        glyph.width = letter.glyph.width;
+        glyph.height = letter.glyph.height;
+        for (const float a : letter.glyph.cover) glyph.alpha.push_back((uint8_t)(std::clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f));
+        glyphs_.push_back(std::move(glyph));
     }
     return true;
 }
@@ -294,10 +317,24 @@ void bar::nx::GameFont::draw(uint32_t* pixels, int width, int height, int stride
 const bar::nx::GameFont& bar::nx::game_font() {
     static const GameFont font = [] {
         GameFont f;
-        if (!f.load()) {
+        if (!f.load(kMenuFont)) {
             std::printf("[bar-nx] no ROM with the game's font yet\n");
         }
         return f;
     }();
     return font;
+}
+
+// src/main/bar_portuguese.cpp, on the game's thread: a character of UVFT file 0 or 6, one byte a pixel. Its width; 0 for none.
+extern "C" int bar_nx_font_glyph(int font, unsigned char code, int* height, const uint8_t** alpha) {
+    static const bar::nx::GameFont titles = [] {
+        bar::nx::GameFont f;
+        f.load(kTitleFont);
+        return f;
+    }();
+    const bar::nx::GameFont::Glyph* const glyph = (font == 0 ? bar::nx::game_font() : titles).find((char)code);
+    if (glyph == nullptr) return 0;
+    *height = glyph->height;
+    *alpha = glyph->alpha.data();
+    return glyph->width;
 }

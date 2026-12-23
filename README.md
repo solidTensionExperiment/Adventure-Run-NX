@@ -23,8 +23,8 @@ It is not an emulator.
 * A menu over the game as well, with − and + held for two seconds
 * Saves in the same Controller Pak format as the PC port
 
-**Status, version 1.1:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
-0.6.0 runs on a console too. So does 0.6.1. 0.7.0 adds save states, five screen shaders and clearer fences in the HD textures; 1.0 adds a choice between 16:9 and the original 4:3, and mends loading a Beetle Battle's state after a restart; 1.1 puts the port's options, rumble and save states into the game's own menus and leaves the screen shaders out for now. These three were checked on Linux with the port's host test, not yet on a console.
+**Status, version 1.1.1:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
+0.6.0 runs on a console too. So does 0.6.1. 0.7.0 adds save states, five screen shaders and clearer fences in the HD textures; 1.0 adds a choice between 16:9 and the original 4:3, and mends loading a Beetle Battle's state after a restart; 1.1 puts the port's options, rumble and save states into the game's own menus and leaves the screen shaders out; 1.1.1 adds Portuguese (Brazil), raises and lowers the clocks by itself in handheld mode, and brings the shaders back as a beta. These four were checked on Linux with the port's host test, not yet on a console.
 
 ## Documentation
 

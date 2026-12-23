@@ -68,8 +68,10 @@ In the menus A selects, B goes back, and the left stick or the D-pad moves.
 **The port's options are in the game's own menus:**
 
 * *Options > Video > More Options*, in the menus and in the pause menu: **Resolution** (*Low* 320x240, fastest; *Medium* 640x480; *High* 960x720; *Very High*
-  1280x960), **Screen** (*16:9*, or *4:3*, the original game's picture everywhere), **Anti-Aliasing** and **HD Graphics Pack** (*Not Installed* without
-  `hd_textures.bin`). Left and right change them, at once, and they are kept in `settings.ini`. In handheld mode the higher ones may need the Switch overclocked.
+  1280x960), **Screen** (*16:9*, or *4:3*, the original game's picture everywhere), **Anti-Aliasing**, **HD Graphics Pack** (*Not Installed* without
+  `hd_textures.bin`), **Shaders - Beta** (filters over the finished picture; they can cause glitches and slow the game down, and the page says so while one is on) and
+  **Auto Overclock**. Left and right change them, at once, and they are kept in `settings.ini`.
+* *Options > Language*, in the menus: English, German, French and **Portuguese (Brazil)**, which is the port's own. The voices and the words in the intro are English in every language.
 * *Load State*, in the main menu after *Records*, and *Load State* and *Save State* in the pause menu of races and of Beetle Battle.
 * *Options > Rumble* in the pause menu: *Intensity* with one controller; with more, *Select Controller* shows all of them. The controller vibrates with each change.
   A Beetle Battle's pause menu has *Options* too.
@@ -80,13 +82,18 @@ off. It does not replace the game's own save: the Controller Pak file is not par
 the port or, as a rule, a later one.
 
 **− and + held for 2 s** pause the game, wherever it is, and open the port's own menu over it: *Load State*, *Save State*, the strength of the vibration for each connected
-player, anti-aliasing, the HD textures, *Resolution*, *Screen* and *Close Game*. The settings are the same as in the game's menus. Up and down choose, left and right change,
+player, anti-aliasing, the HD textures, *Resolution*, *Shaders*, *Screen* and *Close Game*. The settings are the same as in the game's menus. Up and down choose, left and right change,
 B goes back to the game. The version and the project's address are at the bottom.
 
 **Nintendo's N64 controller** for the Switch is recognised and has the original game's controls and patterns (A gas, B brake, Z and R
 the gears, the C buttons for the rest). *Options > Controller* shows its picture, and its controls are changed there like
 the others'; they are kept apart from those of the other controllers. It has no −: **Z or ZR and Start held for 2 s** open
 the port's menu.
+
+**Auto Overclock** (on by default) works in handheld mode only, never in the dock. The port measures how busy the CPU and the GPU are while a race runs. It raises the clock of
+the one that stays at 90 % or more, and lowers it after a long time below 60 %; when that turns out too low, the race keeps the higher one until its end. After a change in *More
+Options* it looks closer until it is steady again. CPU 1020 to 1785 MHz, GPU 307 to 460 MHz (614 on the newer consoles); the memory's clock is left alone. If **sys-clk** sets the CPU's or
+the GPU's clock for this title, the port leaves both to it and the page says *sys-clk*. The console's own clocks come back in the HOME menu and on exit.
 
 **Beetle Battle** has buttons of its own, which no pattern changes. The page before it shows them; with N64 controllers only, it is the game's:
 
@@ -135,7 +142,8 @@ Changes to the file apply at the next start.
 | `widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = everything in the original 4:3; *More Options > Screen* |
 | `hud_edges` | `1` | in 16:9 races, the HUD at the screen's side edges; `0` = the HUD in the middle 4:3 |
 | `stretch` | `0` | `1` stretches the menus (and races with `widescreen=0`) to fill the screen |
-| `cpu_boost` | `1` | runs the CPU at 1785 MHz while the game is in focus (restored in the HOME menu and on exit) |
+| `auto_clock` | `1` | *More Options > Auto Overclock*, handheld mode only: the CPU's and the GPU's clocks follow what the game needs; `0` = they do not |
+| `cpu_boost` | `1` | runs the CPU at 1785 MHz while the game is in focus (restored in the HOME menu and on exit); in handheld mode only with `auto_clock=0` |
 | `bilinear` | `1` | `0` uses the N64's own 3-point filtering |
 | `swap_ab` | `0` | `1` swaps A and B |
 | `wheel_angle` | `25` | Wheel pattern: degrees of tilt for full steering lock, 10 to 80; smaller is more sensitive |
@@ -143,7 +151,8 @@ Changes to the file apply at the next start.
 | `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the pause menu's options too |
 | `antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; also *More Options > Anti-Aliasing* |
 | `hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); also *More Options > HD Graphics Pack* |
-| `shader` | `0` | not used in this version: the picture is never filtered |
+| `shader` | `0` | *More Options > Shaders*, beta: `1` = Scanlines, `2` = CRT TV, `3` = Curved CRT, `4` = Composite Video, `5` = HD Vivid |
+| `portuguese` | `0` | `1` = Portuguese (Brazil) in place of English; *Options > Language* |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: the pattern and the Custom map of a player who has used both kinds of controller |
 | `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |
 
@@ -160,8 +169,9 @@ fog needs it.
 
 ## HD textures
 
-`hd_textures.bin` (about 114 MB) in the game folder replaces the game's textures with 4x ones: tracks, cars, skies, menus,
-letters and HUD. One made for an older version works, but without 0.6.0's Battle page and 0.7.0's fences. It is made from your own ROM on a PC and must not be shared; `dist/` never contains it in a
+`hd_textures.bin` (about 118 MB) in the game folder replaces the game's textures with 4x ones: tracks, cars, skies, menus,
+letters and HUD. One made for an older version works, but without 0.6.0's Battle page, 0.7.0's fences and 1.1.1's Portuguese letters and pictures, which are then
+drawn at the N64's size. It is made from your own ROM on a PC and must not be shared; `dist/` never contains it in a
 release. To make it you need Python 3 with numpy and Pillow, a GPU with Vulkan,
 [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) (`realesrgan-ncnn-vulkan`), and WSL or Linux for the
 first step:

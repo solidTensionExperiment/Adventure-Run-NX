@@ -426,6 +426,7 @@ int main(int argc, char** argv) {
     (void)argv;
     // Before init_logging(): without a ROM the notice is drawn by libnx's console, which reads stdout.
     // With one it stays up while everything below loads, and only the game's start waits for its button.
+    bar::nx::load_language();
     if (!bar::nx::notice_begin()) {
         return EXIT_SUCCESS;
     }
@@ -470,7 +471,7 @@ int main(int argc, char** argv) {
     }
     step("ROM ready");
 
-    bar::nx::clocks_boost();
+    bar::nx::clocks_start();
     appletHook(&g_applet_hook, on_applet_hook, nullptr);
     std::printf("[bar-nx] operation mode: %s\n",
                 appletGetOperationMode() == AppletOperationMode_Handheld ? "handheld" : "docked");
@@ -498,7 +499,7 @@ int main(int argc, char** argv) {
     }).detach();
 
     recomp::Version project_version{};
-    recomp::Version::from_string(std::string(bar::nx::kPortVersion) + ".0", project_version);
+    recomp::Version::from_string(bar::nx::kPortVersion, project_version);     // needs all three numbers
 
     recomp::rsp::callbacks_t rsp_callbacks{};
     rsp_callbacks.get_rsp_microcode = get_rsp_microcode;

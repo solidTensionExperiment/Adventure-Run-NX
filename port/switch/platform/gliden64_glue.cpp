@@ -16,6 +16,7 @@
 #include "VI.h"
 #include "gDP.h"
 #include "hd_pack.h"
+#include "platform_filters.h"
 #include "scene_pass.h"
 #include "Graphics/Context.h"
 #include "Graphics/OpenGLContext/GLFunctions.h"
@@ -138,7 +139,7 @@ int bar::nx::sample_picture_lit_percent() {
     }
     GLint readFb = 0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFb);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, finished_picture());
     static uint8_t row[4096 * 4];
     glReadPixels(0, height / 2, width, 1, GL_RGBA, GL_UNSIGNED_BYTE, row);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFb));

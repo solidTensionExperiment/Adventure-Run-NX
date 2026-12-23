@@ -50,6 +50,25 @@ namespace {
         "",
         "Press A to continue",
     };
+    // The same in Portuguese, line for line.
+    const char* const kLinhas[] = {
+        "ADVENTURE RUN NX",
+        "Um port n\xE3o oficial de Beetle Adventure Racing!",
+        "",
+        "Este \xE9 um projeto de f\xE3s, gr\xE1tis e sem fins comerciais. N\xE3o foi feito,",
+        "aprovado nem apoiado por Electronic Arts, Paradigm Entertainment, Nintendo",
+        "ou Volkswagen. Todas as marcas pertencem aos seus donos.",
+        "",
+        "Nenhum dado do jogo vem inclu\xED""do. Ele roda a partir da sua pr\xF3pria c\xF3pia do",
+        "cartucho original de Nintendo 64, recompilada para rodar direto no Switch.",
+        "",
+        "Este port modifica o jogo original e pode ter bugs.",
+        "N\xE3o venda este port e n\xE3o compartilhe a ROM do jogo.",
+        "",
+        "",
+        "Aperte A para continuar",
+    };
+    static_assert(sizeof(kLinhas) == sizeof(kLines));
     constexpr int kTitleLines = 2;
     constexpr int kLineCount = static_cast<int>(sizeof(kLines) / sizeof(kLines[0]));
     constexpr int kColumns = 80;
@@ -70,7 +89,7 @@ namespace {
         for (int i = 0; i < kLineCount; i++) {
             const float size = i == 0 ? 44.0f : i == 1 ? 25.0f : i == kLineCount - 1 ? 26.0f : 19.0f;
             const uint32_t colour = i == 0 || i == kLineCount - 1 ? kYellow : i == 1 ? kBlue : kText;
-            const std::string text = kLines[i];
+            const std::string text = bar::nx::in_language(kLines[i], kLinhas[i]);
             if (!text.empty()) {
                 font.draw(pixels, kWidth, kHeight, stride, (kWidth - font.width(text, size)) * 0.5f, y, size, colour, text);
             }

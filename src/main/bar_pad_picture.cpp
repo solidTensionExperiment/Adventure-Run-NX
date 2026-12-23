@@ -154,7 +154,8 @@ void bar::pad_picture::draw(std::vector<uint16_t>& pixels, bool pale) {
 // The help page before a Beetle Battle, with what battle_buttons() in input_switch.cpp makes of the Switch's buttons:
 // ZR gas, ZL brake, Y reverse, B weapon. The four words are the picture's own, moved: what is lighter than the
 // background without them, on a new shadow; "brake" stays where it is.
-void bar::pad_picture::draw_battle(std::vector<uint16_t>& pixels, BattleParts* parts) {
+void bar::pad_picture::draw_battle(std::vector<uint16_t>& pixels, BattleParts* parts,
+                                   void (*write)(std::vector<float>& white, const BattleParts::Word* words)) {
     constexpr int w = kBattleWidth, h = kBattleHeight;
     std::vector<Colour> before(w * h);
     for (int i = 0; i < w * h; i++) {
@@ -277,8 +278,9 @@ void bar::pad_picture::draw_battle(std::vector<uint16_t>& pixels, BattleParts* p
         parts->lines.assign(std::begin(lines), std::end(lines));
     }
     std::vector<float> white(w * h, 0.0f);
+    if (write != nullptr) write(white, words);
     for (const auto& word : words) {
-        for (int y = 0; y < word.h; y++) {
+        for (int y = 0; y < word.h && write == nullptr; y++) {
             for (int x = 0; x < word.w; x++) {
                 const int from = (word.y + y) * w + word.x + x;
                 const Colour &p = before[from], &b = background[from];

@@ -34,7 +34,8 @@ the switch that re-derives it, keep negative results, mark inference as inferenc
 | `port_menu.cpp`, `menu_overlay.cpp` | the port's menu, and the part of it compiled into the GLideN64 library that lays it over the picture (*The port's menu*) |
 | `pak_switch.cpp` | Controller Pak store and the stubs for the PC port's input and RT64 hooks |
 | `audio_switch.cpp` | SDL queued audio |
-| `clocks_switch.cpp` | CPU clock boost through `clkrst` |
+| `clocks_switch.cpp`, `clock_policy.h`, `sysclk_client.cpp` | the CPU's and the GPU's clocks through `clkrst`, when they change, and whether sys-clk sets them (*Auto Overclock*) |
+| `language.h` | whether the language is Portuguese, for the port's own texts (*Portuguese*) |
 | `settings_switch.cpp` | `settings.ini`; `settings_version` lets a changed default reach an existing file once (version 2: `widescreen` 0 -> 1) |
 | `threads_switch.c`, `ultramodern_switch.cpp` | thread stacks, detach, core placement and priorities |
 | `crash_switch.c` | libnx exception handler: registers and backtrace into `bar.log` |
@@ -983,7 +984,7 @@ fonts, its colours, its shadows, its dark box behind the pause and its film stri
 Saving in the pause puts the page itself aside first (`bar_menus_saving`), so the state goes on in the pause menu. Packing and the SD card are the main thread's
 (`game_slots.cpp`); the pause stays on the screen with *Saving...*. A race loaded while it was running waits for A with the port's own page, *Slot n loaded*.
 
-The screen shaders are off in this version (`kShadersEnabled` in `platform_filters.h`), whatever `settings.ini` says; the code stays.
+The screen shaders were off in 1.1 and are back in 1.1.1 as a beta (*Shaders*).
 
 Host runs of 2026-12-23: every page of the race's pause from a state of version 1.0 (`v1`, `v2` with two controllers, `v3` saving, *Are You Sure?*, an empty slot); a Battle's pause with *Options* and saving
 (`w2`, a state of 0.7.0); loading from the main menu, a running race (`w1`) and a paused one (`y4`, back in its pause menu). A language or a championship written into a race's memory crashes in
@@ -992,6 +993,43 @@ has no *New Track* and keeps the rest (`x4`). The pause in German and French, th
 A load whose first picture took more than 8 s was reported as failed although the state was in (`z6`, HD textures without the format on the PC); it no longer is.
 Not made on the host: a state of 1.0 taken in the menus (its lists are
 converted by the same code as the pause's).
+
+## Auto Overclock (1.1.1)
+
+*More Options > Auto Overclock*, on by default, handheld mode only. `clocks_switch.cpp` reads four times a second how busy the game's cores and the GPU are; `clock_policy.h`
+decides, without the console, and `hosttest/clock_policy_test.cpp` plays 14 loads to it (all pass, 2026-12-23).
+
+* Up after 3 s at 90 % or more (2 s at 98 %). Down after 45 s at 60 % or less in a race, if the next clock down would still be below 78 %. Down and up again in one
+  race: it stays up until the race ends. The next race starts with the clock the last one needed.
+* After a change in *More Options*: up after 1 s, down after 12 s, until nothing has moved for 15 s of a race.
+* A core's load is its idle ticks (`svcGetInfo`), which can be asked for on that core only; the GPU's is `nvhost`'s `PMU_GET_GPU_LOAD`, as Status Monitor reads it. Without the GPU's
+  number, a game that is slow with an idle CPU counts as the GPU's fault.
+* GPU 307 to 460.8 MHz, 614.4 on Mariko: what sys-clk allows on battery. The memory is left alone.
+* sys-clk goes first when it sets the CPU or the GPU for this title, by a profile or an override. sys-clk running with nothing set for it does not count. So does anybody who changes
+  the clocks back three times in a minute.
+
+**None of it has run on a console yet.** The host has emulated clocks and loads: the readings, sys-clk's answers and the heat and battery it costs are *inference* until then. `bar.log` has each change.
+
+## Portuguese (1.1.1)
+
+*Options > Language > Português*. `src/main/bar_portuguese.cpp`; what the game does with text is in [01, *Language and text*](../../docs/technical/01-game-and-rom.md#language-and-text),
+the hooks are [rule W](../../docs/technical/07-codegen-fixups-and-patches.md#rule-w--portuguese).
+
+* **Texts**: `bar_portuguese_words.h`, English to Portuguese, 421 entries, looked up as they are drawn. Texts the game puts together (*N. X*, *A - B*, *A: B*) are translated in parts.
+  The names of tracks, and brands, stay. A text missing there shows in English.
+* **Letters**: the game's fonts have no ã, õ, í, ó or ú. `bar_accents.cpp` makes 26 letters for each font from the font's own when it is loaded: the letter, and an accent made from its strokes.
+* **Pictures** with words are painted again with those letters: the titles, *lap*, *Wrong Way*, *Bonus*, the car's values, the intro's words, Beetle Battle's page, *Winner* and *Loser*.
+* The language is a flag of the port (`portuguese` in `settings.ini`); the game's save says English, so it stays good for the original. The speed is in km/h.
+* **Not translated**: the voices, the legal lines of the first screens, the credits' names and the signs along the tracks (*Start*).
+* A save state from before has the fonts without accents in it: its texts show *Opcoes* until the next screen loads its fonts (`r1`, a state of 1.0).
+* The letters' memory comes from the game's heap (rule A gives it 4 MB more). `_uvMemAlloc` takes an alignment as its second argument; without it, it failed now and then
+  and the headings had no accents.
+* The drivers of a race's results are the cars' colours, in the same buffers as the names of the records; the page's heading tells them apart, so that a player called RED stays RED.
+
+Host runs of 2026-12-23, looked at picture by picture: the notice, *Loading*, the Controller Pak's page, every page of *Options* with the four languages one after the other, the
+controller's pages (Switch and N64) and the Custom list, a race from the main menu, its HUD, pause, options and slots, a new record and the results, Beetle Battle up to its pause, the port's
+menu; menus and HUD with the HD pack too (2,493 textures, 123,965,144 bytes). **Not seen**: the end of a Battle and of a championship, *Contramão* and *Indisponível* in the game (their pictures were).
+The `.nro` is 15,515,648 bytes, SHA-256 beginning `9be4b0e9`. **Not run on a console.**
 
 ## The port's menu (0.5.9)
 
@@ -1114,6 +1152,11 @@ retrace and waits for that one to be done.
 1.0 has *HD Vivid* in place of *Retro Pixels*: contrast-adaptive sharpening (after AMD's CAS), a little local contrast, fuller colours and lighter middle tones, 13 texture reads a pixel (host `sf5`, `sf0`).
 `screen_filter.cpp`: one copy of the window and one draw, after the picture of a present is complete and before the port's menu goes over it. Off by default, and then nothing is copied.
 Lines and squares are those of 240 lines whatever the resolution; at 720 lines that is three pixels each. **Not measured**: the cost on the console.
+
+**1.1.1.** Back in the menus as *Shaders - Beta*, with a warning while one is on. The user saw faults while the main menu scrolls between pages. On the host none could be made to
+appear (every picture of a scroll written with `BAR_HOSTTEST_BURST`, 2026-12-23). The filter used to read the window's own buffer back after GLideN64 had drawn it; while the menu scrolls GLideN64
+presents from changing buffers, and the *inference* is that the console's driver then gave a buffer that was not finished. Now GLideN64 draws its finished picture into a texture of the
+port's (`bar_nx_present_target()`, in the patch) and the filter reads that. Whether this was the cause is **not verified on a console**.
 
 ## Fences and trees of the HD textures at a distance (0.7.0)
 

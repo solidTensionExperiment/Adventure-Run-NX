@@ -48,6 +48,7 @@
 #if defined(__SWITCH__)
 
 #include "bar_pad_picture.h"
+#include "bar_portuguese.h"
 
 // port/switch/platform/input_switch.cpp: the ports (bit 0 = player 1) steered by tilting now.
 extern "C" void bar_nx_set_wheel_ports(unsigned ports);
@@ -1017,6 +1018,7 @@ extern "C" int bar_custom_accept(uint8_t* rdram) {
 // func_uvtextureld_rom_004002E8, with the texture it has just loaded.
 extern "C" void bar_texture_loaded(uint8_t* rdram, uint32_t texture) {
     const gpr t = at(texture);
+    bar::portuguese::texture_loaded(rdram, texture);
     if (texture == 0 || MEM_H(0x1C, t) != kDigitWidth || MEM_H(0x1E, t) != kDigitHeight) {
         return;
     }
@@ -1050,6 +1052,7 @@ extern "C" int bar_pedal_pattern(int pattern, int port) {
 // uvParseBlit, with the picture it has just loaded.
 extern "C" void bar_picture_loaded(uint8_t* rdram, uint32_t picture) {
     const gpr p = at(picture);
+    bar::portuguese::picture_loaded(rdram, picture);
     if (picture == 0 || MEM_H(0x4, p) != 16) {
         return;
     }
@@ -1066,11 +1069,13 @@ extern "C" void bar_picture_loaded(uint8_t* rdram, uint32_t picture) {
             for (int port = 0; port < kPorts; port++) {
                 n64_only = n64_only && (bar_nx_pad_kind(port) == kN64Pad || (port != 0 && MEM_H(port * 0x34, sel(kListedPorts)) == 0));
             }
-            if (n64_only) return;
+            const bool portuguese = bar::portuguese::chosen(rdram);
+            if (n64_only && !portuguese) return;
             BattleParts parts;
-            draw_battle(image, &parts);
-            write_picture(rdram, kBattleShape, pixels, image, "battle");
-            dump_battle(parts);
+            if (!n64_only) draw_battle(image, &parts, portuguese ? bar::portuguese::battle_words : nullptr);
+            if (portuguese) bar::portuguese::battle(image, !n64_only);
+            write_picture(rdram, kBattleShape, pixels, image, !portuguese ? "battle" : n64_only ? "battleptn64" : "battlept");
+            if (!portuguese) dump_battle(parts);
         } else {
             std::fprintf(stderr, "[bar] a picture like the Battle page's, but not that: %08X\n", sum);
         }

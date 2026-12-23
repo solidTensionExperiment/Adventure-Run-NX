@@ -123,6 +123,8 @@ add_executable(BeetleAdventureRacing
     ${ROOT}/src/main/bar_savestate.cpp
     ${ROOT}/src/main/bar_controller.cpp
     ${ROOT}/src/main/bar_menus.cpp
+    ${ROOT}/src/main/bar_portuguese.cpp
+    ${ROOT}/src/main/bar_accents.cpp
     ${ROOT}/src/main/bar_rumble.cpp
     ${ROOT}/src/main/bar_camera.cpp
     ${ROOT}/src/main/bar_pad_picture.cpp
@@ -142,6 +144,7 @@ add_executable(BeetleAdventureRacing
     platform/audio_switch.cpp
     platform/pak_switch.cpp
     platform/clocks_switch.cpp
+    platform/sysclk_client.cpp
     platform/settings_switch.cpp
     platform/log_switch.cpp
     platform/ultramodern_switch.cpp

@@ -1,12 +1,14 @@
 // platform/screen_filter.cpp - "Shaders" in the port's menu: the finished picture as an old television shows it, or
 // clearer than it is (HD Vivid).
 //
-// One copy of the window and one draw over it, just before the port's menu goes on top and the picture is presented.
+// GLideN64 draws the finished picture into a texture instead of the window, and one draw takes it from there to the window,
+// just before the port's menu goes on top and the picture is presented.
 // Off by default, and then it costs nothing. The N64's picture has 240 lines whatever the rendering resolution, so
 // the lines here are those of a 320x240 picture filling the screen's height.
 #include <cstdio>
 
 #include "DisplayWindow.h"
+#include "language.h"
 #include "platform_filters.h"
 #include "scene_pass.h"
 
@@ -105,60 +107,99 @@ void main() {
 }
 )";
 
-    GLuint g_program = 0, g_source = 0, g_vertices = 0, g_copy = 0;
+    GLuint g_program = 0, g_target = 0, g_vertices = 0, g_picture = 0;
     GLint g_size = -1, g_kind = -1;
     int g_width = 0, g_height = 0;
     bool g_failed = false;
+    bool g_waiting = false;     // the finished picture is in g_picture, not in the window
 }
 
 const char* bar::nx::screen_filter_name(int filter) {
     static const char* const kNames[kScreenFilters] = {"Off", "Scanlines", "CRT TV", "Curved CRT", "Composite Video", "HD Vivid"};
-    return kNames[filter >= 0 && filter < kScreenFilters ? filter : 0];
+    static const char* const kNomes[kScreenFilters] = {"Desligado", "Scanlines", "TV de Tubo", "TV Curva", "Composto", "HD Vibrante"};
+    return (portuguese_now() ? kNomes : kNames)[filter >= 0 && filter < kScreenFilters ? filter : 0];
 }
 
-void bar::nx::draw_screen_filter() {
-    const int filter = screen_filter_now();
-    if (filter <= 0 || g_failed) {
-        return;
-    }
+// FrameBufferList::renderBuffer (GLideN64 patch) is about to draw the finished picture: where to, 0 = the window. With a
+// filter it goes to a texture of the window's size, and the filter's draw is the only one into the window. Until 1.1.1 the
+// window was drawn first and copied back with glBlitFramebuffer. Every picture was right in the host test, but on
+// the console the menus had faults while they scroll: what is copied there may still be the picture before.
+extern "C" uint32_t bar_nx_present_target() {
+    g_waiting = false;
     const int width = static_cast<int>(dwnd().getScreenWidth()), height = static_cast<int>(dwnd().getScreenHeight());
-    if (width <= 0 || height <= 0) {
-        return;
+    if (bar::nx::screen_filter_now() <= 0 || g_failed || width <= 0 || height <= 0) {
+        return 0;
     }
-    const pass::State state;
-    if (g_program == 0) {
-        g_program = pass::link(kFragment, "screen filter");
-        g_failed = g_program == 0;
-        if (g_failed) return;
-        glGenFramebuffers(1, &g_source);
-        glGenVertexArrays(1, &g_vertices);
-        glGenTextures(1, &g_copy);
-        glUseProgram(g_program);
-        glUniform1i(glGetUniformLocation(g_program, "uPicture"), 0);
-        g_size = glGetUniformLocation(g_program, "uSize");
-        g_kind = glGetUniformLocation(g_program, "uKind");
-    }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, g_copy);
-    if (width != g_width || height != g_height) {
+    if (g_target == 0 || width != g_width || height != g_height) {
+        GLint draw = 0, read = 0, bound = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        if (g_target == 0) {
+            glGenFramebuffers(1, &g_target);
+            glGenTextures(1, &g_picture);
+        }
         g_width = width;
         g_height = height;
+        glBindTexture(GL_TEXTURE_2D, g_picture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, GLuint(bound));
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_target);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_picture, 0);
+        const bool complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read));
+        if (!complete) {
+            std::fprintf(stderr, "[bar-nx] screen filter: no framebuffer\n");
+            g_failed = true;
+            return 0;
+        }
     }
-    glDisable(GL_SCISSOR_TEST);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_source);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_copy, 0);
-    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    state.begin(Region{0, 0, width, height}, width, height);
+    g_waiting = true;
+    return g_target;
+}
+
+uint32_t bar::nx::finished_picture() {
+    return g_waiting ? g_target : 0;
+}
+
+void bar::nx::draw_screen_filter(bool replaced) {
+    if (!g_waiting) {
+        return;
+    }
+    g_waiting = false;
+    if (replaced) {
+        return;
+    }
+    const int filter = screen_filter_now();
+    const pass::State state;
+    if (g_program == 0) {
+        g_program = pass::link(kFragment, "screen filter");
+        if (g_program == 0) {       // this one picture as it is, and from then on no filter
+            g_failed = true;
+            glDisable(GL_SCISSOR_TEST);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, g_target);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glBlitFramebuffer(0, 0, g_width, g_height, 0, 0, g_width, g_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            return;
+        }
+        glGenVertexArrays(1, &g_vertices);
+        glUseProgram(g_program);
+        glUniform1i(glGetUniformLocation(g_program, "uPicture"), 0);
+        g_size = glGetUniformLocation(g_program, "uSize");
+        g_kind = glGetUniformLocation(g_program, "uKind");
+    }
+    state.begin(Region{0, 0, g_width, g_height}, g_width, g_height);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, g_picture);
     glBindVertexArray(g_vertices);
     glUseProgram(g_program);
-    glUniform2f(g_size, static_cast<float>(width), static_cast<float>(height));
+    glUniform2f(g_size, static_cast<float>(g_width), static_cast<float>(g_height));
     glUniform1i(g_kind, filter);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

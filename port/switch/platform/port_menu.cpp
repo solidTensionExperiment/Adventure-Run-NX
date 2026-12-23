@@ -60,8 +60,8 @@ namespace {
 
     // ---- The picture ------------------------------------------------------------------------------
     constexpr uint32_t kYellow = 0xFF1FC7FAu, kText = 0xFFE6E6E6u, kBlue = 0xFFF0D010u, kGrey = 0xFF9A8A80u;
-    constexpr uint32_t kSelected = 0xFF8C4A2Au, kRed = 0xFF6060FFu, kGreen = 0xFF70E080u;
-    constexpr int kPanel = 820, kTop = 96, kBottom = 100;
+    constexpr uint32_t kSelected = 0xFF8C4A2Au, kRed = 0xFF6060FFu, kOrange = 0xFF1E7FFFu, kGreen = 0xFF70E080u;
+    constexpr int kPanel = 820, kTop = 90, kBottom = 122;
     const char* const kProject[] = {"github.com", "solidTensionExperiment", "Adventure-Run-NX"};
 
     void rect(std::vector<uint32_t>& p, int stride, int x, int y, int w, int h, uint32_t colour) {
@@ -97,7 +97,7 @@ namespace {
         const auto centred = [&](int left, int span, float y, float size, uint32_t colour, const std::string& s) {
             font.draw(p.data(), width, height, width, (float)left + ((float)span - font.width(s, size)) * 0.5f, y, size, colour, s);
         };
-        centred(0, width, 28.0f, 30.0f, kYellow, g_page == Page::Save ? "SAVE STATE" : "LOAD STATE");
+        centred(0, width, 28.0f, 30.0f, kYellow, g_page == Page::Save ? in_language("SAVE STATE", "SALVAR JOGO") : in_language("LOAD STATE", "CARREGAR JOGO"));
         for (int i = 0; i < kStateSlots; i++) {
             const StateSlot& slot = g_slots[i];
             const int x = kLeft + i % 2 * (kCardWidth + kGap), y = kFirst + i / 2 * (kCardHeight + kGap);
@@ -113,7 +113,7 @@ namespace {
                 centred(x, kCardWidth, (float)(top + kThumbHeight + 30), 14.0f, kText, slot.when);
             } else {
                 rect(p, width, left, top, kThumbWidth, kThumbHeight, 0xFF20140Eu);
-                centred(x, kCardWidth, (float)(top + kThumbHeight / 2 - 10), 20.0f, kGrey, "Empty");
+                centred(x, kCardWidth, (float)(top + kThumbHeight / 2 - 10), 20.0f, kGrey, in_language("Empty", "Vazio"));
             }
             rect(p, width, left, top, 34, 30, selected ? kYellow : 0xFF5A4A40u);
             centred(left, 34, (float)(top + 6), 18.0f, selected ? 0xFF301808u : kText, std::to_string(i + 1));
@@ -121,12 +121,12 @@ namespace {
         const float y = (float)(height - 44);
         const std::string number = std::to_string(g_slot + 1);
         switch (g_step) {
-            case Step::Overwrite: centred(0, width, y, 18.0f, kYellow, "Replace what is in slot " + number + "?   A = Yes   B = No"); break;
-            case Step::Saving: centred(0, width, y, 18.0f, kYellow, "Saving..."); break;
-            case Step::Loading: centred(0, width, y, 18.0f, kYellow, "Loading..."); break;
+            case Step::Overwrite: centred(0, width, y, 18.0f, kYellow, in_language("Replace what is in slot ", "Substituir o que est\xE1 no espa\xE7o ") + number + in_language("?   A = Yes   B = No", "?   A = Sim   B = N\xE3o")); break;
+            case Step::Saving: centred(0, width, y, 18.0f, kYellow, in_language("Saving...", "Salvando...")); break;
+            case Step::Loading: centred(0, width, y, 18.0f, kYellow, in_language("Loading...", "Carregando...")); break;
             case Step::Choose:
                 if (!g_message.empty()) centred(0, width, y, 18.0f, g_message_bad ? kRed : kGreen, g_message);
-                else centred(0, width, y, 18.0f, kBlue, g_page == Page::Save ? "A = Save here   B = Back" : "A = Load   B = Back");
+                else centred(0, width, y, 18.0f, kBlue, g_page == Page::Save ? in_language("A = Save here   B = Back", "A = Salvar aqui   B = Voltar") : in_language("A = Load   B = Back", "A = Carregar   B = Voltar"));
                 break;
         }
         show(std::move(p), width, height);
@@ -140,8 +140,8 @@ namespace {
         const auto centred = [&](float y, float size, uint32_t colour, const std::string& s) {
             font.draw(p.data(), width, height, width, ((float)width - font.width(s, size)) * 0.5f, y, size, colour, s);
         };
-        centred(32.0f, 34.0f, 0xFFFFE31Eu, "Slot " + std::to_string(g_slot + 1) + " loaded");
-        centred(94.0f, 21.0f, 0xFF1ECCFBu, "Press A to continue");
+        centred(32.0f, 34.0f, 0xFFFFE31Eu, in_language("Slot ", "Jogo ") + std::to_string(g_slot + 1) + in_language(" loaded", " carregado"));
+        centred(94.0f, 21.0f, 0xFF1ECCFBu, in_language("Press A to continue", "Aperte A para continuar"));
         show(std::move(p), width, height);
     }
 
@@ -149,7 +149,7 @@ namespace {
         if (g_page == Page::Save || g_page == Page::Load) return draw_slots();
         if (g_page == Page::Ready) return draw_ready();
         const GameFont& font = game_font();
-        // With four players there are eleven rows, which have to be lower for the menu to fit.
+        // With four players there are twelve rows, which have to be lower for the menu to fit.
         const int kRowHeight = std::min(58, (kMenuScreenHeight - 16 - kTop - kBottom) / (int)g_rows.size());
         const int width = kPanel, height = kTop + (int)g_rows.size() * kRowHeight + kBottom;
         std::vector<uint32_t> p = panel(width, height);
@@ -159,7 +159,7 @@ namespace {
         const auto centred = [&](float y, float size, uint32_t colour, const std::string& s) {
             text(((float)width - font.width(s, size)) * 0.5f, y, size, colour, s);
         };
-        centred(32.0f, 32.0f, kYellow, "PORT MENU");
+        centred(32.0f, 32.0f, kYellow, in_language("PORT MENU", "MENU DO PORT"));
         constexpr float kSize = 21.0f, kValueRight = kPanel - 48.0f;
         for (size_t i = 0; i < g_rows.size(); i++) {
             const Row& row = g_rows[i];
@@ -172,11 +172,11 @@ namespace {
             switch (row.kind) {
                 case kRumble: {
                     const int percent = rumble_now(row.port);
-                    name = "Rumble - Player " + std::to_string(row.port + 1);
-                    value = percent > 0 ? std::to_string(percent) : "Off";
+                    name = in_language("Rumble - Player ", "Vibra\xE7\xE3o - Jogador ") + std::to_string(row.port + 1);
+                    value = percent > 0 ? std::to_string(percent) : in_language("Off", "Desligada");
                     constexpr int kSteps = 10, kStep = 20;
                     const int left = (int)kValueRight - 90 - kSteps * kStep;
-                    for (int s = 0; s < kSteps; s++) {
+                    for (int s = 0; percent > 0 && s < kSteps; s++) {
                         const bool lit = percent >= (s + 1) * 100 / kSteps;
                         const int h = 10 + s * 2;
                         rect(p, width, left + s * kStep, y + (kRowHeight + 22) / 2 - h, kStep - 6, h, lit ? kYellow : 0xFF5A4A40u);
@@ -185,42 +185,44 @@ namespace {
                 }
                 case kAntialias:
                     name = "Anti-Aliasing";
-                    value = antialias_now() ? "On" : "Off";
+                    value = antialias_now() ? in_language("On", "Ligado") : in_language("Off", "Desligado");
                     break;
                 case kHdTextures:
-                    name = "HD Graphics Pack";
-                    value = !g_have_hd ? "Not Installed" : hd_textures_now() ? "On" : "Off";
+                    name = in_language("HD Graphics Pack", "Gr\xE1""ficos HD");
+                    value = !g_have_hd ? in_language("Not Installed", "Ausente") : hd_textures_now() ? in_language("On", "Ligado") : in_language("Off", "Desligado");
                     break;
                 case kResolution: {
                     static const char* const kNames[] = {"High", "Low", "Medium", "High", "Very High"};    // 0: the screen's own
-                    name = "Resolution";
-                    value = std::string("< ") + kNames[std::clamp(resolution_now(), 0, 4)] + " >";
+                    static const char* const kNomes[] = {"Alta", "Baixa", "M\xE9""dia", "Alta", "Muito Alta"};
+                    name = in_language("Resolution", "Resolu\xE7\xE3o");
+                    value = std::string("< ") + (portuguese_now() ? kNomes : kNames)[std::clamp(resolution_now(), 0, 4)] + " >";
                     break;
                 }
                 case kShaders:
-                    name = "Shaders";
+                    name = "Shaders - Beta";
                     value = std::string("< ") + screen_filter_name(screen_filter_now()) + " >";
                     break;
                 case kAspect:
-                    name = "Screen";
+                    name = in_language("Screen", "Tela");
                     value = widescreen_now() ? "< 16:9 >" : "< 4:3 >";
                     break;
                 case kSave:
-                    name = "Save State";
+                    name = in_language("Save State", "Salvar Jogo");
                     break;
                 case kLoad:
-                    name = "Load State";
+                    name = in_language("Load State", "Carregar Jogo");
                     break;
                 case kClose:
-                    name = selected && g_asked_to_close ? "Press A again to close the game" : "Close Game";
+                    name = selected && g_asked_to_close ? in_language("Press A again to close the game", "Aperte A de novo para fechar o jogo") : in_language("Close Game", "Fechar o Jogo");
                     break;
             }
             const bool dead = row.kind == kHdTextures && !g_have_hd;
             text(48.0f, text_y, kSize, dead ? kGrey : colour, name);
             text(kValueRight - font.width(value, kSize), text_y, kSize, dead ? kGrey : colour, value);
         }
-        centred((float)(height - 90), 17.0f, kBlue, "B = Back to the game");
-        centred((float)(height - 56), 14.0f, kGrey, std::string("Adventure Run NX   Version ") + kPortVersion);
+        if (screen_filter_now() != 0) centred((float)(height - 114), 15.0f, kOrange, in_language("Shaders can cause glitches and slow the game down", "Os shaders podem causar falhas e deixar o jogo lento"));
+        centred((float)(height - 90), 17.0f, kBlue, in_language("B = Back to the game", "B = Voltar ao jogo"));
+        centred((float)(height - 56), 14.0f, kGrey, std::string(in_language("Adventure Run NX   Version ", "Adventure Run NX   Vers\xE3o ")) + kPortVersion);
         // The address of the project. The game's font has no slash.
         constexpr float kSmall = 14.0f;
         constexpr int kSlash = 8;
@@ -278,7 +280,7 @@ namespace {
                 if (g_slots[g_slot].used) g_step = Step::Overwrite;
                 else start_save();
             } else if (!g_slots[g_slot].used) {
-                say("Slot " + std::to_string(g_slot + 1) + " is empty", true);
+                say(in_language("Slot ", "O espa\xE7o ") + std::to_string(g_slot + 1) + in_language(" is empty", " est\xE1 vazio"), true);
             } else {
                 g_step = Step::Loading;
                 slot_job_start(false, g_slot, true);
@@ -339,7 +341,7 @@ void bar::nx::port_menu_show(unsigned players, unsigned keys, uint64_t now) {
     g_rows.push_back({kAntialias, 0});
     g_rows.push_back({kHdTextures, 0});
     g_rows.push_back({kResolution, 0});
-    if (kShadersEnabled) g_rows.push_back({kShaders, 0});
+    g_rows.push_back({kShaders, 0});
     g_rows.push_back({kAspect, 0});
     g_rows.push_back({kClose, 0});
     g_page = Page::Main;
@@ -414,17 +416,17 @@ void bar::nx::port_menu_tick() {
     if (g_step != Step::Saving && g_step != Step::Loading) {
         return;
     }
-    const std::string slot = "lot " + std::to_string(g_slot + 1);
+    const std::string number = std::to_string(g_slot + 1);
     switch (slot_job_tick()) {
         case SlotResult::Working: return;
         case SlotResult::Saved:
             g_slots[g_slot] = read_slot(g_slot);
-            say("Saved in s" + slot, false);
+            say(in_language("Saved in slot ", "Salvo no espa\xE7o ") + number, false);
             break;
-        case SlotResult::NotWritten: say("Not saved: is the SD card full?", true); break;
-        case SlotResult::NotNow: say("Not possible at this moment, try again", true); break;
-        case SlotResult::Unreadable: say("S" + slot + " cannot be read", true); break;
-        case SlotResult::CannotLoad: say("This state cannot be loaded here, try again", true); break;
+        case SlotResult::NotWritten: say(in_language("Not saved: is the SD card full?", "N\xE3o salvou: o cart\xE3o SD est\xE1 cheio?"), true); break;
+        case SlotResult::NotNow: say(in_language("Not possible at this moment, try again", "Agora n\xE3o d\xE1, tente de novo"), true); break;
+        case SlotResult::Unreadable: say(in_language("Slot ", "N\xE3o foi poss\xEDvel ler o espa\xE7o ") + number + in_language(" cannot be read", ""), true); break;
+        case SlotResult::CannotLoad: say(in_language("This state cannot be loaded here, try again", "N\xE3o foi poss\xEDvel carregar aqui, tente de novo"), true); break;
         case SlotResult::Loaded:
             g_step = Step::Choose;
             g_page = Page::Ready;

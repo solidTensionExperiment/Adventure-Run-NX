@@ -11,8 +11,9 @@ namespace bar::nx {
 class GameFont {
 public:
     // Finds the ROM (the stored copy, or any dump of the USA cartridge in the data folder, in any byte
-    // order) and reads the big menu font. False: no ROM yet, or another version of the game.
-    bool load();
+    // order) and reads one of its fonts, by its place there. False: no ROM yet, or another version of the game.
+    // Portuguese's letters with accents are added under their Latin-1 codes (src/main/bar_accents.cpp).
+    bool load(uint32_t offset);
     bool loaded() const { return !glyphs_.empty(); }
 
     // `size` is the height of a capital in pixels.
@@ -22,13 +23,14 @@ public:
     void draw(uint32_t* pixels, int width, int height, int stride, float x, float y, float size, uint32_t colour,
               const std::string& text) const;
 
-private:
     struct Glyph {
         char character = 0;
         int width = 0, height = 0;
         std::vector<uint8_t> alpha;
     };
     const Glyph* find(char c) const;
+
+private:
     void draw_glyph(uint32_t* pixels, int width, int height, int stride, float x, float y, float scale, uint32_t colour,
                     float softness, float opacity, const Glyph& glyph) const;
 

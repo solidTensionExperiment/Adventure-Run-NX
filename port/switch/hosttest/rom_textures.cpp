@@ -4,7 +4,7 @@
 // BAR_HOSTTEST_ROM_TEXTURES=<seconds>: that long into the run, between two frames of the game. Each UVTX file of
 // the ROM holds texels and the display list that loads them (uvtextureld in the decompilation): the list is put
 // into memory the game does not use, called from a small list that draws one square, and given to GLideN64 with
-// the game's own microcode.
+// the game's own microcode. With portuguese=1 the pictures with words are the ones bar_portuguese.cpp paints, and nothing else is drawn.
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include "main/bar_portuguese.h"
 
 extern "C" void ProcessDList(void);
 extern int g_barDumpTag;        // platform/hd_pack.cpp
@@ -45,7 +46,7 @@ namespace {
         return out;
     }
 
-    std::vector<Bytes> textures(const Bytes& rom) {
+    std::vector<Bytes> files(const Bytes& rom, const char* kind) {
         std::vector<Bytes> found;
         for (size_t i = 0; i + 12 < rom.size();) {
             const uint32_t size = be32(&rom[i + 4]);
@@ -53,7 +54,7 @@ namespace {
                 i += 2;
                 continue;
             }
-            if (std::memcmp(&rom[i + 8], "UVTX", 4) == 0) {
+            if (std::memcmp(&rom[i + 8], kind, 4) == 0) {
                 for (size_t p = i + 12; p + 8 <= i + 8 + size; p += 8 + be32(&rom[p + 4])) {
                     const uint8_t* block = &rom[p + 8];
                     if (std::memcmp(&rom[p], "GZIP", 4) == 0) {         // tag, size, MIO0
@@ -94,11 +95,11 @@ extern "C" void bar_hosttest_rom_textures(uint8_t* rdram, uint8_t* dmem) {
         rom.resize(std::fread(rom.data(), 1, rom.size(), f));
         std::fclose(f);
     }
-    const std::vector<Bytes> all = textures(rom);
+    const std::vector<Bytes> all = files(rom, "UVTX");
     std::fprintf(stderr, "[hosttest] %zu textures in the ROM\n", all.size());
     constexpr uint32_t kBase = 0x500000, kFrame = kBase, kList = 0x540000, kVertices = kList + 0x400, kMatrix = kList + 0x500,
                        kViewport = kList + 0x600, kCalled = kList + 0x1000, kTexels = kList + 0x4000, kOther = kList + 0x8000,
-                       kPalettes = kList + 0xC000, kLoad = kList + 0xD000;
+                       kPalettes = kList + 0xC000, kLoad = kList + 0xD000, kHeader = kList + 0xF000;
     const std::vector<uint8_t> saved(rdram + kBase, rdram + kBase + 0x60000);
     uint32_t* const task = reinterpret_cast<uint32_t*>(dmem + 0xFC0);
     const uint32_t saved_ptr = task[12];
@@ -120,6 +121,12 @@ extern "C" void bar_hosttest_rom_textures(uint8_t* rdram, uint8_t* dmem) {
         const uint8_t* const after = &b[list + commands * 8];
         const uint32_t width = be16(after), height = be16(after + 2), second = be16(after + 11);
         put(kTexels, &b[texels], list - texels);
+        // As the game has a texture in memory: where its texels are, width and height.
+        put_words(kHeader, std::vector<uint32_t>{0, 0, 0, 0x80000000u + kTexels, 0, 0, 0, width << 16 | height});
+        const std::vector<uint8_t> before(rdram + kTexels, rdram + kTexels + 0x1000);
+        bar::portuguese::texture_loaded(rdram, 0x80000000u + kHeader);
+        const bool painted = std::memcmp(before.data(), rdram + kTexels, before.size()) != 0;
+        if (!painted && bar::portuguese::chosen(rdram)) continue;       // as in a run without portuguese=1
         std::vector<uint32_t> called;
         int images = 0;
         for (uint32_t i = 0; i < commands; i++) {
@@ -161,11 +168,18 @@ extern "C" void bar_hosttest_rom_textures(uint8_t* rdram, uint8_t* dmem) {
                           0xE200001C, 0x0F0A4000, 0xDE000000, kLoad, 0xDE000000, kCalled, 0x01004008, kVertices, 0x06000204, 0x00000406,
                           0xE7000000, 0, 0xE9000000, 0, 0xDF000000, 0});
         task[12] = kList;
-        g_barDumpTag = static_cast<int>(n);
+        g_barDumpTag = painted ? -1 : static_cast<int>(n);
         ProcessDList();
         drawn++;
     }
     g_barDumpTag = -1;
+    // Full pictures: these write themselves (BAR_DUMP_PICTURES).
+    for (const Bytes& b : files(rom, "UVBT")) {
+        if (b.size() - 14 > 0x30000) continue;
+        put(kBase, &b[14], b.size() - 14);
+        put_words(kHeader, {be16(&b[0]), uint32_t(be16(&b[2])) << 16, uint32_t(be16(&b[8])) << 16 | be16(&b[10]), 0, 0x80000000u + kBase});
+        bar::portuguese::picture_loaded(rdram, 0x80000000u + kHeader);
+    }
     task[12] = saved_ptr;
     std::memcpy(rdram + kBase, saved.data(), saved.size());
     std::fprintf(stderr, "[hosttest] %d textures of the ROM drawn\n", drawn);

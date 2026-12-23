@@ -282,7 +282,7 @@ m64p_error nx_VidExt_GL_SwapBuffers(void) {
     }
     bar::nx::gl_batch_flush();
     bar::nx::take_menu_picture();
-    bar::nx::draw_screen_filter();
+    bar::nx::draw_screen_filter(loading);
     bar::nx::draw_port_menu();
     SDL_GL_SwapWindow(bar::nx::window);
     // While the notice or "Loading" is up there is nothing else to do; later only where the game's pictures are cheap

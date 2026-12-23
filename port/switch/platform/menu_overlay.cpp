@@ -5,6 +5,7 @@
 
 #include "DisplayWindow.h"
 #include "Graphics/OpenGLContext/GLFunctions.h"
+#include "platform_filters.h"
 #include "port_menu.h"
 
 namespace bar::nx {
@@ -48,7 +49,7 @@ void bar::nx::take_menu_picture() {
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[i], 0);
     }
     if (fresh) {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, finished_picture());
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targets[0]);
         glBlitFramebuffer(0, 0, static_cast<int>(dwnd().getScreenWidth()), static_cast<int>(dwnd().getScreenHeight()),
                           0, 0, kWidth[0], kHeight[0], GL_COLOR_BUFFER_BIT, GL_LINEAR);

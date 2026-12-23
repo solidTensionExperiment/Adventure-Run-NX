@@ -219,7 +219,7 @@ modules' relocated data and checked by adding rows and whole pages to both (`src
   viewports (`func_uvgfxmgr_rom_00401BD4`, the table at `uvgfxmgr_rom` + `0x22C8`), without a check: a page with ten
   of them in a race wrote past it and the display list's address was lost (host run `u1`, 2026-12-23).
 * Entries of the tables of functions that no node and no item uses, in the save states read: `selection` 3, 7, 10,
-  13, 14, 15, 16, 18; `pause` 10, 18, 21. *Inference* that nothing else calls them.
+  13, 14, 15, 16, 18; `pause` 10, 18, 21. *Inference* that nothing else calls them. The Switch build uses 3, 7, 10, 13, 14, 15 and 16 of the first and all three of the second.
 * The font keeps 49 texts until they are drawn (`uvfont_rom`, 0x31) and drops the rest silently; a name with its shadow is two. The pause's options with
   nine rows lost the last names until they were drawn in two parts (host run `v1`).
 * The titles of the menus' pages (`func_selection_00413FC4`) are pictures, UVTX files in one of three languages.
@@ -233,7 +233,24 @@ modules' relocated data and checked by adding rows and whole pages to both (`src
 | Values | `func_selection_0040705C` | `func_pause_0040197C` |
 | Step a `u8` between two limits with left / right | `func_selection_00401B1C` | `func_pause_00402854` |
 
-The font has the accented letters on other ASCII codes: `)` is é, `#` ö, `$` ü, `@` ä, `]` ß, `*` ç.
+The font has the accented letters on other ASCII codes: `)` is é, `#` ö, `$` ü, `@` ä, `]` ß, `*` ç. That is fonts 0 and 1; the others have
+codes of their own (in 5 the small letters `auobdgfeiwvpc` are capitals with accents).
+
+## Language and text
+
+* `gOptionsLanguage`, `gGameSettings` + 0x174: 0 English, 1 German, 2 French. Every text is a table with three pointers, in the module that draws it.
+* `selection` + `0x202E4` is the page that asks for it (list `0x202D8`, items `0x20298`), `func_selection_0041ABFC` takes the answer. In *Options* it is
+  row 7, `func_selection_00403E78`. Both unload the thirteen title pictures of the old language and load those of the new one, and set `gGameSettings` + 0x179, the speed's
+  unit: 1, miles, for English and 0 for the others.
+* **All text passes two functions** of `uvfont_rom`: `_uvFontStrWidth(font, s)` (also behind the module's `uvFontWidth(s)`) and `uvFontPrintStr(x, y, s)`, which looks each
+  character up at once and keeps numbers, not the string. It prints 50 characters and writes a 0 into a longer string. The current font is at module data + `0x9EC`.
+* **A font in memory** (`func_uvfontld_rom_00400050`): `{ char* characters, s32 images, u8 format, u8 size, u8* glyphs, u8* image[40] }`. A character's glyph is the
+  one with its number in `characters`: 16 bytes, `s16` width, row length, x, y, then the image's address (its number in the file), `s16` height and a palette. All
+  glyphs hang from the same line; capitals start in the cell's first row, except in fonts 5 and 6, which have three rows of room above. Codes from 0x80 on work.
+* Thirteen fonts. Texts use 0, 1, 2 (font 0 blurred: its shadow), 5 (small headings, capitals), 6, 11 and 12.
+* **Words in pictures**, one for each language: the titles; UVTX 42 *lap*, 45 *Bonus*, 46 *Wrong Way*, 1420 the car's three values, 1008 the arena's *EXIT*; UVBT 0x1A
+  Beetle Battle's help, 0x3F *Loser*, 0x41 *Winner* (each with a mask in the next file), 0x58 *Not Available*. The intro's words, UVBT 0x45 to 0x50, are
+  English in all three, and so is the speech.
 
 ## The race camera
 

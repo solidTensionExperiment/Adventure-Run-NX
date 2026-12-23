@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Makes the Switch port's HD textures (hd_textures.bin) from your own ROM.
 
-  python scripts/make-hd-textures.py <rom.z64> <dump folder> <realesrgan folder> <work folder> <output file>
+  python scripts/make-hd-textures.py <rom.z64> <dump folder> <realesrgan folder> <work folder> <output file> [<older hd_textures.bin>]
 
 <dump folder>  every texture of the ROM as GLideN64 decodes it, written by port/switch/hosttest (its README) with
                BAR_DUMP_TEX=<folder> BAR_HOSTTEST_ROM_TEXTURES=6; the pictures the port draws over (the Battle help
                page) with BAR_DUMP_PICTURES=<folder> while that page is shown; the "3" and "4" of the controller
-               screens' titles with BAR_DUMP_TEX=<folder> while they are.
+               screens' titles with BAR_DUMP_TEX=<folder> while they are. Portuguese's letters and the pictures with its
+               words come the same way, from a run with portuguese=1 and both variables.
+<older ...>    its textures are taken as they are: only what it does not have is made.
 <realesrgan>   realesrgan-ncnn-vulkan with its models folder (github.com/xinntao/Real-ESRGAN, release v0.2.5.0).
 <work folder>  the pictures before and after, kept: a second run only does what is missing.
 
@@ -125,12 +127,69 @@ def repainted(folder):
     """The pictures the port draws over in memory (BAR_DUMP_PICTURES), cut in tiles as the game does."""
     for name in sorted(os.listdir(folder)):
         m = re.fullmatch(r'repainted_\w+_(\d+)x(\d+)_(\d+)x(\d+)\.rgba16', name)
-        if m is None or int(m[3]) >= int(m[1]):       # one whole row at a time: those come with the other dumped textures
+        if m is None or name.startswith('repainted_battlept') or int(m[3]) >= int(m[1]):       # one whole row at a time: those come with the other dumped textures
             continue
         w, h, tw, th = (int(v) for v in m.groups())
         with open(os.path.join(folder, name), 'rb') as f:
             whole = decode(np.frombuffer(f.read(), '<u2').astype('>u2').tobytes(), 0, 16, w, h)
         yield Battle(folder, w, h), [(x, y, whole[y:y + th, x:x + tw]) for y in range(0, h, th) for x in range(0, w, tw)]
+
+
+def painted(folder):
+    """The words that src/main/bar_portuguese.cpp paints into full pictures, cut in tiles as the game does."""
+    for name in sorted(os.listdir(folder)):
+        m = re.fullmatch(r'(?:painted|repainted)_(\w+)_(\d+)x(\d+)_(\d+)x(\d+)\.(ia8|ia16|rgba16)', name)
+        if m is None or name.startswith('repainted_') and not m[1].startswith('battlept'):
+            continue
+        w, h, tw, th = (int(m[i]) for i in range(2, 6))
+        with open(os.path.join(folder, name), 'rb') as f:
+            raw = f.read()
+        if name.startswith('repainted_'):       # bar_controller.cpp writes them little-endian
+            raw = np.frombuffer(raw, '<u2').astype('>u2').tobytes()
+        whole = decode(raw, 0 if m[6] == 'rgba16' else 3, 8 if m[6] == 'ia8' else 16, w, h)
+        yield m[1], whole, [(x, y, whole[y:y + th, x:x + tw]) for y in range(0, h, th) for x in range(0, w, tw)]
+
+
+# Fonts by the number of their characters: which one (UVFT files in order, from 1) the letters with accents belong to.
+ACCENTED = {83: 1, 90: 2, 82: 3, 61: 6, 62: 7, 92: 12, 95: 13}
+
+
+def accents(folder):
+    """The pages of letters with accents that src/main/bar_portuguese.cpp adds to the fonts: {font: (glyphs, pages)}, as
+    fonts() gives them."""
+    out = {}
+    for name in sorted(os.listdir(folder)):
+        m = re.fullmatch(r'accents_(\d+)_(\d+)_(\d+)\.txt', name)
+        if m is None:
+            continue
+        with open(os.path.join(folder, name)) as f:
+            (row, rows), *lines = [[int(v) for v in line.split()] for line in f]
+        glyphs, pages = [], {}
+        for c, page, x, y, w, h in lines:
+            k = 100 + page, row         # not the numbers of the font's own pages
+            if k not in pages:
+                with open(os.path.join(folder, f'{name[:-4]}_{page}.ia8'), 'rb') as f:
+                    pages[k] = decode(f.read()[:row * rows], 3, 8, row, rows)
+            glyphs.append((c, k, x, y, w, h))
+        out[ACCENTED[int(m[1])]] = glyphs, pages
+    return out
+
+
+# The HUD's and the car page's Portuguese words, by their size: white with a black rim, as WORDS, or lines as in TYPESET.
+PAINTED_WORDS = {(56, 17), (68, 15), (65, 14), (37, 39), (18, 19), (9, 10)}
+PAINTED_LINES = {(60, 31): (1, (('Velocidade', 0, 10), ('Acelera\xe7\xe3o', 10, 20), ('Controle', 20, 31)))}
+
+
+def read_pack(path):
+    """{key: (key, width, height, levels, partial, edges, data)} of a pack."""
+    with open(path, 'rb') as f:
+        b = f.read()
+    _, count, _ = struct.unpack('<8sII', b[:16])
+    out = {}
+    for i in range(count):
+        k, at, size, w, h, n, partial, edges = struct.unpack('<QIIHHBBH', b[16 + 24 * i:40 + 24 * i])
+        out[k] = k, w, h, n, partial, edges, b[at:at + size]
+    return out
 
 
 class Battle:
@@ -681,9 +740,10 @@ def finish(work):
 
 
 def main():
-    if len(sys.argv) != 6:
+    if len(sys.argv) not in (6, 7):
         sys.exit(__doc__)
-    rom, dumps, tool, work, output = sys.argv[1:]
+    rom, dumps, tool, work, output = sys.argv[1:6]
+    old = read_pack(sys.argv[6]) if len(sys.argv) == 7 else {}
     rom = open(rom, 'rb').read()
     before, after = os.path.join(work, 'in'), os.path.join(work, 'out')
     os.makedirs(before, exist_ok=True)
@@ -699,7 +759,11 @@ def main():
     sets = {n: f for n, f in enumerate(fonts(rom), 1)}
     texts = [(n, glyphs, pages, {c: (c, sets[BIGGER[n]][1][k], x, y, w, h) for c, k, x, y, w, h in sets[BIGGER[n]][0]}
               if n in BIGGER else {}) for n, (glyphs, pages) in sets.items()]
-    taken.update(key(p) for _, pages in sets.values() for p in pages.values())
+    more = accents(dumps)
+    texts += [(n, glyphs, pages, {}) for n, (glyphs, pages) in more.items()]
+    taken.update(key(p) for _, _, pages, _ in texts for p in pages.values())
+    for n, (glyphs, pages) in more.items():
+        sets[n] = sets[n][0] + glyphs, {**sets[n][1], **pages}
     whole_pictures = []
     for n, (whole, tiles) in enumerate(list(pictures(rom)) + list(repainted(dumps))):
         full, battle = max(t.shape[0] for _, _, t in tiles), None
@@ -719,6 +783,9 @@ def main():
         whole_pictures.append(job)
         add(job,
             [(key(t), x, y, t.shape[1], t.shape[0], int(t.shape[0] < full)) for x, y, t in tiles])
+    for name, whole, tiles in painted(dumps):
+        add(Job(f'picture_{name}', whole, 'CC', 0.15),
+            [(key(t), x, y, t.shape[1], t.shape[0], int(t.shape[0] < tiles[0][2].shape[0])) for x, y, t in tiles])
     for name in sorted(os.listdir(dumps)):
         m = re.fullmatch(r'([0-9A-F]{16})_(\d+)x(\d+)_([RCM]{2})_(-?\d+)\.rgba', name)
         if m is None or m[2] + m[3] == '5656' and name.endswith('_-1.rgba'):       # the minimap, redrawn all the time
@@ -727,6 +794,11 @@ def main():
         texels = np.fromfile(os.path.join(dumps, name), np.uint8).reshape(h, w, 4)
         job = Job(m[1], texels, m[4], 0.6, int(m[5]) in SOFT)
         job.number = int(m[5])
+        if job.number < 0 and (w, h) in PAINTED_WORDS:
+            job.number = min(WORDS)
+        if job.number < 0 and (w, h) in PAINTED_LINES:
+            n, lines = PAINTED_LINES[w, h]
+            job.typeface = sets[n] + (lines,)
         if job.number in TYPESET:
             job.typeface = sets[TYPESET[job.number][0]] + (TYPESET[job.number][1],)
         if job.number in PANELS:
@@ -734,6 +806,9 @@ def main():
         add(job, [(int(m[1], 16), 0, 0, w, h, 0)])
 
     join(panels)
+    if old:
+        jobs = [j for j in jobs if any(c[0] not in old for c in j[1])]
+        texts = [t for t in texts if any(key(p) not in old for p in t[2].values())]
     for job, _, _ in jobs:
         job.write(before)
     missing = [f for f in os.listdir(before) if not os.path.exists(os.path.join(after, f))]
@@ -747,7 +822,7 @@ def main():
     with ProcessPoolExecutor(max(1, (os.cpu_count() or 4) // 2)) as pool:
         text = pool.map(letters, texts)
         made = [t for part in pool.map(finish, jobs, chunksize=8) for t in part] + [t for part in text for t in part]
-        made = sorted({t[0]: t for t in made}.values(), key=lambda t: t[0])
+        made = sorted({**{t[0]: t for t in made}, **old}.values(), key=lambda t: t[0])
     at = 16 + 24 * len(made)
     with open(output, 'wb') as f:
         f.write(struct.pack('<8sII', b'BARHD01\0', len(made), 0))

@@ -19,6 +19,8 @@
 
 #include <switch.h>
 
+#include "sysclk_client.h"
+
 namespace {
     const auto g_start = std::chrono::steady_clock::now();
 
@@ -111,14 +113,44 @@ namespace {
 // BAR_HOSTTEST_ROUTE="<page>:<BUTTON[+BUTTON...]>[*<times>],...": walks the menus by what they show instead of by the
 // clock. Each step waits until the game has been on that page for a moment, then controller 1 (all of them for A)
 // presses the button for 0.25 s, up to as many times as it says (A 9 times, others once), and the next step comes when
-// the page changes. NONE only waits. A page is the number in hex that the selection module keeps for its title; a number
+// the page changes, or when the game is already on the page of a later one. NONE only waits. A page is the number in hex that the selection module keeps for its title; a number
 // above FFF is the offset of the screen it runs (1F770 title, 1F808 main menu, 1F904 options); s<n> is a state of the
 // game (s2 the demo, s5 a race). bar.log has the changes as "[hosttest] page" and "[hosttest] screen".
 extern "C" int32_t* section_addresses;
+extern "C" void bar_hosttest_picture(int number, bool last);     // sdl_egl.cpp
 namespace {
     uint8_t* g_rdram = nullptr;
     int read_word(uint32_t address) {
         return g_rdram != nullptr && address >= 0x80000000u && address < 0x88000000u ? *(int32_t*)(g_rdram + (address & 0x1FFFFFFF)) : -1;
+    }
+    // BAR_HOSTTEST_KEYS="<KEY>[*<seconds held>][~<seconds after>] ...": pressed one after the other once the route is
+    // through (and BAR_HOSTTEST_KEYS_AT seconds have gone by), "." for none. A picture of each result, key_<nn>.ppm, goes
+    // to BAR_HOSTTEST_FRAMES, and after the last one the run ends.
+    u64 timed_keys(double now) {
+        struct Key { u64 buttons; double hold, after; };
+        static const std::vector<Key> keys = [] {
+            std::vector<Key> parsed;
+            const char* env = std::getenv("BAR_HOSTTEST_KEYS");
+            for (const std::string& item : split(env != nullptr ? env : "", ' ')) {
+                if (item.empty()) continue;
+                const std::vector<std::string> wait = split(item, '~'), hold = split(wait[0], '*');
+                Key key{0, hold.size() > 1 ? std::atof(hold[1].c_str()) : 0.2, wait.size() > 1 ? std::atof(wait[1].c_str()) : 0.8};
+                if (hold[0] != ".") for (const std::string& name : split(hold[0], '+')) key.buttons |= button_bit(name);
+                parsed.push_back(key);
+            }
+            return parsed;
+        }();
+        static const char* const at = std::getenv("BAR_HOSTTEST_KEYS_AT");
+        static size_t i = 0;
+        static double since = -1.0;
+        if (i >= keys.size() || (at != nullptr && now < std::atof(at))) return 0;
+        if (since < 0.0) since = now;
+        if (now - since >= keys[i].hold + keys[i].after) {
+            bar_hosttest_picture((int)i, i + 1 == keys.size());
+            since = now;
+            if (++i >= keys.size()) return 0;
+        }
+        return now - since < keys[i].hold ? keys[i].buttons : 0;
     }
     u64 route_buttons(double now) {
         struct Stop { bool state; int page; u64 buttons; int times; bool pressed = false; };
@@ -154,7 +186,7 @@ namespace {
             state = state_now;
             std::fprintf(stderr, "[hosttest] page %X, state %d (%.1f s)\n", page, state, now);
         }
-        if (stops.empty()) return 0;
+        if (stops.empty()) return timed_keys(now);
         static u64 held = 0;
         if (now < press_until) return held;
         held = 0;
@@ -162,9 +194,16 @@ namespace {
             stops.erase(stops.begin());
             if (stops.empty()) return 0;
         }
+        const auto there = [&](const Stop& s) {
+            return s.state ? state == s.page && now - state_since > 0.7 : s.page > 0xFFF ? state == 14 && item == s.page && now - item_since > 1.3
+                                                                                      : state == 14 && page == s.page && now - page_since > 0.7;
+        };
+        // The game went past some of them (the demo comes or not, by how fast the machine is).
+        for (size_t i = 1; i < stops.size() && !there(stops.front()); i++) {
+            if (there(stops[i])) stops.erase(stops.begin(), stops.begin() + (long)i);
+        }
         Stop& stop = stops.front();
-        if (now >= next && (stop.state ? state == stop.page && now - state_since > 0.7 : stop.page > 0xFFF ? state == 14 && item == stop.page && now - item_since > 1.3
-                                       : state == 14 && page == stop.page && now - page_since > 0.7)) {
+        if (now >= next && there(stop)) {
             held = stop.buttons;
             stop.pressed = true;
             press_until = now + 0.25;
@@ -226,6 +265,52 @@ extern "C" void bar_hosttest_poke(uint8_t* rdram) {
     }
 }
 
+// What BAR_HOSTTEST_CLOCKS describes (below).
+namespace {
+    struct ConsoleClocks {
+        bool on = false, docked = false, sysclk = false;
+        double hz[2] = {1020e6, 384e6}, need[2] = {0, 0};
+        std::vector<std::pair<double, std::string>> events;
+    };
+    ConsoleClocks& console_clocks() {
+        static ConsoleClocks c = [] {
+            ConsoleClocks made;
+            const char* const text = std::getenv("BAR_HOSTTEST_CLOCKS");
+            if (text == nullptr) return made;
+            std::istringstream in(text);
+            std::string part;
+            std::getline(in, part, ';');
+            made.on = std::sscanf(part.c_str(), "%lf,%lf", &made.need[0], &made.need[1]) == 2;
+            while (std::getline(in, part, ';')) {
+                const size_t at = part.find('@');
+                if (at != std::string::npos) made.events.emplace_back(std::atof(part.c_str() + at + 1), part.substr(0, at));
+            }
+            return made;
+        }();
+        while (!c.events.empty() && seconds_since_start() >= c.events.front().first) {
+            const std::string what = c.events.front().second;
+            c.events.erase(c.events.begin());
+            std::printf("[hosttest] clocks: %s\n", what.c_str());
+            if (what == "dock" || what == "undock") {
+                c.docked = what == "dock";
+                c.hz[0] = 1020e6;
+                c.hz[1] = c.docked ? 768e6 : 384e6;
+            } else if (what == "sysclk" || what == "nosysclk") {
+                c.sysclk = what == "sysclk";
+                if (c.sysclk) c.hz[1] = 307.2e6;
+            } else if (what == "reset") {
+                c.hz[0] = 1020e6;
+                c.hz[1] = 384e6;
+            } else if (what.compare(0, 4, "cpu=") == 0 || what.compare(0, 4, "gpu=") == 0) {
+                c.need[what[0] == 'g'] = std::atof(what.c_str() + 4);
+            }
+        }
+        return c;
+    }
+}
+void bar::nx::sysclk_connect() {}
+bar::nx::SysClk bar::nx::sysclk_ask() { return {false, console_clocks().sysclk}; }
+
 extern "C" {
 
 u64 armGetSystemTick(void) {
@@ -240,7 +325,7 @@ void appletHook(AppletHookCookie* cookie, AppletHookFn callback, void* param) {
     cookie->param = param;
 }
 AppletFocusState appletGetFocusState(void) { return AppletFocusState_InFocus; }
-AppletOperationMode appletGetOperationMode(void) { return AppletOperationMode_Handheld; }
+AppletOperationMode appletGetOperationMode(void) { return console_clocks().docked ? AppletOperationMode_Console : AppletOperationMode_Handheld; }
 
 Result socketInitializeDefault(void) { return 0; }
 void socketExit(void) {}
@@ -441,11 +526,47 @@ LoaderReturnFn envGetExitFuncPtr(void) { return nullptr; }
 u64 padGetButtons(const PadState* pad) { return pad->buttons; }
 HidAnalogStickState padGetStickPos(const PadState* pad, unsigned int i) { return pad->sticks[i & 1]; }
 
-Result clkrstInitialize(void) { return 1; }   // "unavailable": the CPU clock stays as it is
+// BAR_HOSTTEST_CLOCKS="cpu,gpu[;event@seconds]...": a console whose cores need `cpu` MHz (the game's; the others half) and whose
+// GPU needs `gpu` MHz. Events: dock, undock, sysclk (it sets the GPU), nosysclk, cpu=MHz, gpu=MHz, reset (the system's clocks).
+// Without it there is no clkrst.
+Result clkrstInitialize(void) { return console_clocks().on ? 0 : 1; }
 void clkrstExit(void) {}
-Result clkrstOpenSession(ClkrstSession*, PcvModuleId, u32) { return 1; }
+Result clkrstOpenSession(ClkrstSession* session, PcvModuleId module, u32) { session->module = module == PcvModuleId_GPU ? 1 : 0; return 0; }
 void clkrstCloseSession(ClkrstSession*) {}
-Result clkrstSetClockRate(ClkrstSession*, u32) { return 1; }
-Result clkrstGetClockRate(ClkrstSession*, u32* out_hz) { *out_hz = 0; return 1; }
+Result clkrstSetClockRate(ClkrstSession* session, u32 hz) { console_clocks().hz[session->module] = hz; return 0; }
+Result clkrstGetClockRate(ClkrstSession* session, u32* out_hz) { *out_hz = (u32)console_clocks().hz[session->module]; return 0; }
+Result clkrstGetPossibleClockRates(ClkrstSession*, u32* rates, s32, PcvClockRatesListType* type, s32* count) {
+    const u32 list[] = {76800000, 153600000, 230400000, 307200000, 384000000, 460800000, 537600000, 614400000, 691200000, 768000000};
+    std::copy(std::begin(list), std::end(list), rates);
+    *type = PcvClockRatesListType_Discrete;
+    *count = (s32)std::size(list);
+    return 0;
+}
+Result svcSetThreadCoreMask(u32, s32, u32) { return 0; }
+Result svcSetThreadPriority(u32, u32) { return 0; }
+u64 svcGetSystemTick(void) { return armGetSystemTick(); }
+Result svcGetInfo(u64* out, u32, u32, u64 core) {
+    static u64 last[4] = {};
+    static double idle[4] = {};
+    ConsoleClocks& c = console_clocks();
+    const u64 now = svcGetSystemTick();
+    const double load = std::min(1.0, c.need[0] * (core == 1 ? 1.0 : 0.5) * 1e6 / c.hz[0]);
+    if (last[core & 3] != 0) idle[core & 3] += (double)(now - last[core & 3]) * (1.0 - load);
+    last[core & 3] = now;
+    *out = (u64)idle[core & 3];
+    return 0;
+}
+Result splInitialize(void) { return 0; }
+void splExit(void) {}
+Result splGetConfig(SplConfigItem, u64* out) { *out = std::getenv("BAR_HOSTTEST_MARIKO") != nullptr ? 3 : 0; return 0; }
+Result nvInitialize(void) { return 0; }
+void nvExit(void) {}
+Result nvOpen(u32* fd, const char*) { *fd = 1; return 0; }
+Result nvClose(u32) { return 0; }
+Result nvIoctl(u32, u32, void* argp) {
+    ConsoleClocks& c = console_clocks();
+    *(u32*)argp = (u32)(1000.0 * std::min(1.0, c.need[1] * 1e6 / c.hz[1]));
+    return 0;
+}
 
 } // extern "C"

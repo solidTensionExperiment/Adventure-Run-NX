@@ -20,6 +20,7 @@
 #include "DisplayWindow.h"
 #include "Graphics/OpenGLContext/GLFunctions.h"
 #include "game_font.h"
+#include "language.h"
 
 namespace bar::nx {
 void draw_loading(float percent);
@@ -42,10 +43,10 @@ namespace {
             return;
         }
         const float size = (float)screen_height * 0.045f;
-        g_width = (int)(font.width("Loading", size) + size);
+        g_width = (int)(font.width(bar::nx::in_language("Loading", "Carregando"), size) + size);
         g_height = (int)(size * 2.0f);
         std::vector<uint32_t> pixels((size_t)g_width * g_height, 0xFF000000u);
-        font.draw(pixels.data(), g_width, g_height, g_width, size * 0.5f, size * 0.25f, size, 0xFF1FC7FAu, "Loading");
+        font.draw(pixels.data(), g_width, g_height, g_width, size * 0.5f, size * 0.25f, size, 0xFF1FC7FAu, bar::nx::in_language("Loading", "Carregando"));
         const uint32_t bound = bar::nx::gl_bound_texture();
         GLint alignment = 4;
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);

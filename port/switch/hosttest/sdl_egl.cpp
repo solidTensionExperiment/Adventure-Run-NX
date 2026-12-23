@@ -33,6 +33,9 @@ struct SDL_Window {
 namespace {
     const auto g_start = std::chrono::steady_clock::now();
 
+    // The pictures BAR_HOSTTEST_KEYS asks for (libnx_host.cpp): asked on the main thread, taken at the next swaps.
+    std::atomic<int> g_picture{-1};
+    std::atomic<bool> g_last_picture{false}, g_done{false};
     double seconds_since_start() {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
     }
@@ -282,6 +285,28 @@ void SDL_GL_SwapWindow(SDL_Window*) {
     static const double dump_interval = env_double("BAR_HOSTTEST_FRAME_INTERVAL", 2.0);
     const double now = seconds_since_start();
     swaps++;
+    // BAR_HOSTTEST_BURST="from:to": every picture between the two seconds, also when nothing new was drawn.
+    static double burst_from = 0.0, burst_to = 0.0;
+    static const bool burst = [] {
+        const char* const text = std::getenv("BAR_HOSTTEST_BURST");
+        return text != nullptr && std::sscanf(text, "%lf:%lf", &burst_from, &burst_to) == 2;
+    }();
+    if (burst && frames_dir != nullptr && now >= burst_from && now < burst_to) {
+        char path[512];
+        std::snprintf(path, sizeof(path), "%s/burst_%08.3f.ppm", frames_dir, now);
+        dump_frame(path);
+    }
+    static int waited = 0;
+    if (const int number = g_picture.load(); number >= 0 && ++waited > 1) {      // a whole one after the request
+        if (frames_dir != nullptr) {
+            char path[512];
+            std::snprintf(path, sizeof(path), "%s/key_%02d.ppm", frames_dir, number);
+            dump_frame(path);
+        }
+        waited = 0;
+        g_picture = -1;
+        if (g_last_picture) g_done = true;
+    }
     if (frames_dir != nullptr && *frames_dir != '\0' && now >= next_frame_dump) {
         next_frame_dump = now + dump_interval;
         char path[512];
@@ -306,6 +331,11 @@ void SDL_GL_SwapWindow(SDL_Window*) {
     }
 }
 
+extern "C" void bar_hosttest_picture(int number, bool last) {
+    g_last_picture = last;
+    g_picture = number;
+}
+
 // BAR_HOSTTEST_GFX_DELAY_MS: extra time per graphics task, standing in for a slower GPU.
 extern "C" void bar_hosttest_after_dl() {
     static const double delay_ms = env_double("BAR_HOSTTEST_GFX_DELAY_MS", 0.0);
@@ -327,7 +357,7 @@ extern "C" void bar_hosttest_after_dl() {
 int SDL_PollEvent(SDL_Event* event) {
     static const double run_seconds = env_double("BAR_HOSTTEST_SECONDS", 0.0);
     static bool sent_quit = false;
-    if (!sent_quit && run_seconds > 0.0 && seconds_since_start() >= run_seconds) {
+    if (!sent_quit && (g_done || (run_seconds > 0.0 && seconds_since_start() >= run_seconds))) {
         sent_quit = true;
         event->type = SDL_QUIT;
         return 1;

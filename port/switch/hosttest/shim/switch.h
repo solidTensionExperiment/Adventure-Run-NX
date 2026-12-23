@@ -192,10 +192,12 @@ Result host_hid_command(u32 id, const void* in, size_t size);
 // ---- clkrst ----------------------------------------------------------------------------------------
 typedef enum {
     PcvModuleId_CpuBus = 0x40000001,
+    PcvModuleId_GPU = 0x40000002,
 } PcvModuleId;
+typedef enum { PcvClockRatesListType_Discrete = 1 } PcvClockRatesListType;
 
 typedef struct {
-    int dummy;
+    int module;
 } ClkrstSession;
 
 Result clkrstInitialize(void);
@@ -204,6 +206,25 @@ Result clkrstOpenSession(ClkrstSession* session_out, PcvModuleId module_id, u32 
 void clkrstCloseSession(ClkrstSession* session);
 Result clkrstSetClockRate(ClkrstSession* session, u32 hz);
 Result clkrstGetClockRate(ClkrstSession* session, u32* out_hz);
+Result clkrstGetPossibleClockRates(ClkrstSession* session, u32* rates, s32 max_count, PcvClockRatesListType* out_type, s32* out_count);
+
+// ---- What clocks_switch.cpp reads the load with ----------------------------------------------------
+#define CUR_THREAD_HANDLE 0xFFFF8000u
+#define INVALID_HANDLE 0u
+typedef enum { InfoType_IdleTickCount = 10 } InfoType;
+typedef enum { SplConfigItem_HardwareType = 5 } SplConfigItem;
+Result svcSetThreadCoreMask(u32 handle, s32 preferred_core, u32 affinity_mask);
+Result svcSetThreadPriority(u32 handle, u32 priority);
+Result svcGetInfo(u64* out, u32 id0, u32 handle, u64 id1);
+u64 svcGetSystemTick(void);
+Result splInitialize(void);
+void splExit(void);
+Result splGetConfig(SplConfigItem item, u64* out);
+Result nvInitialize(void);
+void nvExit(void);
+Result nvOpen(u32* fd, const char* path);
+Result nvClose(u32 fd);
+Result nvIoctl(u32 fd, u32 request, void* argp);
 
 #ifdef __cplusplus
 }

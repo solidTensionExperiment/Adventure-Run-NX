@@ -1,9 +1,11 @@
 // bar_menus.cpp - the Switch build's options and save states inside the game's own menus.
 //
 //   Main menu       Load State, after Records
-//   Options         "Video" with More Options, before Graphics: Resolution, Screen, Anti-Aliasing, HD Graphics Pack
+//   Language        Portuguese, the fourth: English for the game, and bar_portuguese.cpp translates what it writes
+//   Options         "Video" with More Options, before Graphics: Resolution, Screen, Anti-Aliasing, HD Graphics Pack,
+//                   Shaders, Auto Overclock
 //   Pause           Load State and Save State after Restart; Options also in a Beetle Battle
-//   Pause, Options  More Options as above; Rumble: the strength, or Select Controller with more than one connected
+//   Pause, Options  Video, Graphics, Audio, Rumble. More Options as above; Rumble: the strength, or Select Controller with more than one connected
 //
 // Nothing here imitates the game's menus: they are its own. A page of the modules "selection" (menus) and "pause" is a node
 //     { s16 lists, s16, node* previous, list*, pos*, s16 update, s16 draw, s16 enter, s16 exit, s32 font, s32 spacing, s32 shown }
@@ -18,6 +20,7 @@
 //
 // The only function of the game that needs hooks is the one that draws the values of Options in the menus, which
 // knows its rows by number (scripts/fix-recompiled.sh, rule M). On other platforms the hooks do nothing.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -26,6 +29,7 @@
 
 #if defined(__SWITCH__)
 
+#include "bar_portuguese.h"
 #include "librecomp/overlays.hpp"
 
 // port/switch/platform/settings_switch.cpp, input_switch.cpp, game_slots.cpp
@@ -44,6 +48,8 @@ extern "C" {
 
     void func_selection_00402E34(uint8_t* rdram, recomp_context* ctx);   // leaves the page
     void func_selection_00402E98(uint8_t* rdram, recomp_context* ctx);   // goes to the page a0
+    void func_selection_00401964(uint8_t* rdram, recomp_context* ctx);   // left and right on a row: value's address, min, max
+    void func_selection_0041ABFC(uint8_t* rdram, recomp_context* ctx);   // the language page: takes the selected one
     void func_selection_004078D4(uint8_t* rdram, recomp_context* ctx);   // Options: enter, exit
     void func_selection_00408304(uint8_t* rdram, recomp_context* ctx);
     void func_selection_00402D84(uint8_t* rdram, recomp_context* ctx);   // back
@@ -71,6 +77,7 @@ namespace {
     constexpr int kSelNode = 0x21D1C, kSelTable = 0x20F18, kSelMenus = 0x21B90, kSelNext = 0x21D28, kSelGo = 0x21CDC, kSelFade = 0x21CE0;
     constexpr int kMainNode = 0x1F808, kMainList = 0x1F7FC, kMainItems = 0x1F794, kMainPos = 0x1F7F8;
     constexpr int kOptionsNode = 0x1F904, kOptionsList = 0x1F8F8, kOptionsItems = 0x1F82C;
+    constexpr int kLanguageList = 0x202D8, kLanguageItems = 0x20298, kLanguageItem = 7;     // the page's; the row of Options
     constexpr int kHeadingRows = 0x21488;               // s32[3]: the rows of Audio, Graphics and Setup
     constexpr int kBackground = 0x20DF8;                // s16: the sprite of the page's picture
     constexpr int kBack = 1, kPlainUpdate = 25;         // entries of its table
@@ -95,8 +102,9 @@ namespace {
     constexpr uint32_t kMenuMore = kPages, kMenuLoad = kMenuMore + kPageSize, kPauseMore = kMenuLoad + kPageSize,
                        kPauseLoad = kPauseMore + kPageSize, kPauseSave = kPauseLoad + kPageSize, kPauseSure = kPauseSave + kPageSize,
                        kPauseRumble = kPauseSure + kPageSize, kPagesEnd = kPauseRumble + kPageSize;
-    constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413131;    // the lists are those of version 1.1
-    static_assert(kPagesEnd <= kMark);
+    constexpr uint32_t kLanguageRows = kPagesEnd, kStep = kLanguageRows + 4 * kItemSize;
+    constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413132;    // the lists are those of version 1.1.1
+    static_assert(kStep + 4 <= kMark);
     // Not in save states: always the same, or made again. The addresses of the native functions are in saved tables,
     // so they have to stay as they are.
     constexpr uint32_t kStrings = 0x80FFC000, kStringsEnd = 0x80FFDE00, kNative = 0x80FFDF00;
@@ -121,9 +129,10 @@ namespace {
     // ---- Words, in the font's codes: ) e acute, ( e grave, # o umlaut, $ u umlaut, @ a umlaut, * c cedilla ----------
     enum Word {
         kwLoadState, kwSaveState, kwOptions, kwMoreOptions, kwVideo, kwResolution, kwScreen, kwAntialias, kwHd,
-        kwLow, kwMedium, kwHigh, kwVeryHigh, kwWide, kwNarrow, kwOn, kwOff, kwNotInstalled, kwNote1, kwNote2,
+        kwLow, kwMedium, kwHigh, kwVeryHigh, kwWide, kwNarrow, kwOn, kwOff, kwNotInstalled, kwShaders, kwAutoClock, kwSysClk,
+        kwNoShader, kwScanlines, kwCrt, kwCurvedCrt, kwComposite, kwVivid, kwNote1, kwNote2,
         kwRumble, kwIntensity, kwSelectController, kwController1, kwController2, kwController3, kwController4,
-        kwEmpty, kwLoading, kwSaving, kwSaved, kwNotSaved, kwNotNow, kwCannotLoad, kwIsEmpty, kWords
+        kwEmpty, kwLoading, kwSaving, kwSaved, kwNotSaved, kwNotNow, kwCannotLoad, kwIsEmpty, kwPortuguese, kWords
     };
     const char* const kWord[kWords][3] = {
         {"Load State", "Stand laden", "Charger"},
@@ -144,8 +153,17 @@ namespace {
         {"On", "Ein", "Avec"},
         {"Off", "Aus", "Sans"},
         {"Not Installed", "Fehlt", "Absent"},
-        {"Handheld mode may need", "Handheld: evtl. muss die", "En mode portable, la Switch"},
-        {"the Switch overclocked", "Switch $bertaktet werden", "peut demander un overclocking"},
+        {"Shaders - Beta", "Shader - Beta", "Shaders - B)ta"},
+        {"Auto Overclock", "Auto-Overclock", "Overclock auto"},
+        {"sys-clk", "sys-clk", "sys-clk"},
+        {"Off", "Aus", "Sans"},
+        {"Scanlines", "Scanlines", "Scanlines"},
+        {"CRT TV", "R#hren-TV", "TV cathodique"},
+        {"Curved CRT", "Gew#lbte R#hre", "TV bomb)e"},
+        {"Composite Video", "Composite", "Vid)o composite"},
+        {"HD Vivid", "HD lebhaft", "HD vif"},
+        {"Shaders can cause glitches", "Shader k#nnen Bildfehler", "Les shaders peuvent causer"},
+        {"and slow the game down", "und Ruckeln verursachen", "des bugs et des ralentissements"},
         {"Rumble", "Vibration", "Vibration"},
         {"Intensity", "St@rke", "Intensit)"},
         {"Select Controller", "Controller w@hlen", "Choisir manette"},
@@ -161,6 +179,7 @@ namespace {
         {"Not possible now, try again", "Jetzt nicht m#glich", "Impossible pour le moment"},
         {"This state cannot be loaded", "Kann nicht geladen werden", "Chargement impossible"},
         {"This slot is empty", "Dieser Platz ist leer", "Cet emplacement est vide"},
+        {"Portugu\xEAs", "Portugu\xEAs", "Portugu\xEAs"},
     };
     uint32_t g_word[kWords][3];
     uint32_t g_text = 0;        // where a string made on the spot goes
@@ -271,17 +290,22 @@ namespace {
         return side != 0 && (fresh || again) ? (side == 1 ? -1 : 1) : 0;
     }
 
-    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3 };     // bar_nx_option
-    constexpr int kMoreRows = 4;
+    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3, kShader = 4, kAutoClock = 5, kClockTaken = 6, kPortuguese = 7 };    // bar_nx_option
+    enum { kResolutionRow, kScreenRow, kAntialiasRow, kHdRow, kShaderRow, kClockRow, kMoreRows };
+    constexpr Word kMoreNames[kMoreRows] = {kwResolution, kwScreen, kwAntialias, kwHd, kwShaders, kwAutoClock};
+    constexpr int kShaders = kwVivid - kwNoShader + 1;
 
     Word more_value(int row) {
         switch (row) {
-            case 0: {
+            case kResolutionRow: {
                 const int factor = bar_nx_resolution();     // settings.ini also allows 0: shown as High
                 return (Word)(kwLow + (factor >= 1 && factor <= 4 ? factor - 1 : 2));
             }
-            case 1: return bar_nx_option(kScreen) ? kwWide : kwNarrow;
-            case 2: return bar_nx_option(kAntialias) ? kwOn : kwOff;
+            case kScreenRow: return bar_nx_option(kScreen) ? kwWide : kwNarrow;
+            case kAntialiasRow: return bar_nx_option(kAntialias) ? kwOn : kwOff;
+            case kShaderRow: return (Word)(kwNoShader + bar_nx_option(kShader));
+            // On, but sys-clk sets the clocks itself: that is what it says then.
+            case kClockRow: return !bar_nx_option(kAutoClock) ? kwOff : bar_nx_option(kClockTaken) ? kwSysClk : kwOn;
             default: return !bar_nx_option(kHdThere) ? kwNotInstalled : bar_nx_option(kHd) ? kwOn : kwOff;
         }
     }
@@ -291,19 +315,21 @@ namespace {
         const int step = turned(page, node);
         if (step == 0) return;
         switch (selected_in(rdram, node)) {
-            case 0: bar_nx_set_resolution((more_value(0) - kwLow + step + 4) % 4 + 1); break;
-            case 1: bar_nx_set_option(kScreen, !bar_nx_option(kScreen)); break;
-            case 2: bar_nx_set_option(kAntialias, !bar_nx_option(kAntialias)); break;
-            case 3: bar_nx_set_option(kHd, !bar_nx_option(kHd)); break;
+            case kResolutionRow: bar_nx_set_resolution((more_value(0) - kwLow + step + 4) % 4 + 1); break;
+            case kScreenRow: bar_nx_set_option(kScreen, !bar_nx_option(kScreen)); break;
+            case kAntialiasRow: bar_nx_set_option(kAntialias, !bar_nx_option(kAntialias)); break;
+            case kHdRow: bar_nx_set_option(kHd, !bar_nx_option(kHd)); break;
+            case kShaderRow: bar_nx_set_option(kShader, (bar_nx_option(kShader) + step + kShaders) % kShaders); break;
+            case kClockRow: bar_nx_set_option(kAutoClock, !bar_nx_option(kAutoClock)); break;
         }
     }
 
-    // The values beside the names, and the note.
-    void more_draw(const Page& page, uint32_t node, int note_x, int note_y) {
+    // The values beside the names, and below them what to know about the shaders while one is on.
+    void more_draw(const Page& page, uint32_t node, int note_x) {
         uint8_t* const rdram = page.rdram;
         const int lang = language(rdram), selected = selected_in(rdram, node);
         const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
-        MEM_H(3 * kItemSize + kEnabled, at(kMoreItems)) = bar_nx_option(kHdThere) ? 1 : 0;
+        MEM_H(kHdRow * kItemSize + kEnabled, at(kMoreItems)) = bar_nx_option(kHdThere) ? 1 : 0;
         page.font(1);
         const int row = page.height() + MEM_W(kSpacing, at(node));
         int column = 0;
@@ -316,6 +342,8 @@ namespace {
             page.text(MEM_H(0, pos) + column + 10, MEM_H(2, pos) - i * row, 1, !there ? kGrey : i == selected ? kChosen : kNormal,
                       g_word[more_value(i)][lang]);
         }
+        if (bar_nx_option(kShader) == 0) return;
+        const int note_y = MEM_H(2, pos) - kMoreRows * row - 4;
         page.centred(note_x, note_y, 1, kHeading, g_word[kwNote1][lang]);
         page.centred(note_x, note_y - row + 1, 1, kHeading, g_word[kwNote2][lang]);
     }
@@ -521,12 +549,13 @@ namespace {
 
     // ---- Making the pages -------------------------------------------------------------------------
     enum Native { knSelAction, knSelDraw, knSelUpdate, knSelEnter, knSelExit, knPauseAction, knPauseDraw, knPauseSlots, knPauseUpdate,
-                  knPausePage, knPauseOptions, kNatives };
+                  knPausePage, knPauseOptions, knSelLanguage, knSelLanguageRow, kNatives };
     // Which entry of its table each has, and what the game had there.
     struct Place { bool paused; int index, original; };
     constexpr Place kPlace[kNatives] = {{false, 3, 0x2F80}, {false, 7, 0x319C}, {false, 10, 0x3284}, {false, 13, 0x38E0}, {false, 14, 0x3AC8},
                                         {true, 10, 0x21BC}, {true, 18, 0x23A4}, {true, 21, 0x2470}, {true, kStandard, 0x544},
-                                        {true, kDrawPage, 0xEEC}, {true, kDrawOptions, 0x197C}};
+                                        {true, kDrawPage, 0xEEC}, {true, kDrawOptions, 0x197C},
+                                        {false, 15, 0x3B40}, {false, 16, 0x390C}};
 
     // What the game had there.
     void original(uint8_t* rdram, recomp_context* ctx, Native which) {
@@ -599,10 +628,10 @@ namespace {
     }
 
     void put_more_items(uint8_t* rdram, int action) {
-        for (int i = 0; i < 10; i++) put_item(rdram, kMoreItems, i, 1, action, g_word[i < kMoreRows ? kwResolution + i : kwResolution]);
+        for (int i = 0; i < 10; i++) put_item(rdram, kMoreItems, i, 1, action, g_word[i < kMoreRows ? kMoreNames[i] : kwResolution]);
     }
 
-    constexpr int kMoreRow = 4;         // in both Options: after Speech, Effects, Music and Sound
+    constexpr int kMoreRow = 4;         // in the menus' Options: after Speech, Effects, Music and Sound
     constexpr int kMainRow = 5;         // after One Player, Two Player, Beetle Battle, Options and Records
 
     void install_menu(uint8_t* rdram) {
@@ -610,6 +639,7 @@ namespace {
         if (as_expected(rdram, sel(kOptionsList), 10, sel(kOptionsItems), "options")) {
             for (int row = 0; row < 10; row++) copy_item(rdram, kMenuItems, row < kMoreRow ? row : row + 1, sel(kOptionsItems), row);
             put_item(rdram, kMenuItems, kMoreRow, 0, kPlace[knSelAction].index, g_word[kwMoreOptions]);
+            MEM_H((kLanguageItem + 1) * kItemSize + kAction, at(kMenuItems)) = (int16_t)kPlace[knSelLanguageRow].index;
             set_list(rdram, sel(kOptionsList), 11, kMenuItems);
             MEM_W(4, at(sel(kHeadingRows))) = 5;        // Graphics and Setup go down with their rows
             MEM_W(8, at(sel(kHeadingRows))) = 9;
@@ -622,8 +652,16 @@ namespace {
             MEM_W(kSpacing, at(sel(kMainNode))) = 3;    // closer together, and higher
             MEM_H(2, at(sel(kMainPos))) = 152;
         }
+        if (as_expected(rdram, sel(kLanguageList), 3, sel(kLanguageItems), "language")) {
+            for (int row = 0; row < 4; row++) {
+                copy_item(rdram, kLanguageRows, row, sel(kLanguageItems), std::min(row, 2));
+                MEM_H(row * kItemSize + kAction, at(kLanguageRows)) = (int16_t)kPlace[knSelLanguage].index;
+            }
+            for (int l = 0; l < 3; l++) MEM_W(3 * kItemSize + kText + l * 4, at(kLanguageRows)) = (int32_t)g_word[kwPortuguese][l];
+            set_list(rdram, sel(kLanguageList), 4, kLanguageRows);
+        }
         put_more_items(rdram, kPlace[knSelAction].index);
-        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 58, 162, kPlainUpdate, kPlace[knSelDraw].index,
+        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 58, 172, kPlainUpdate, kPlace[knSelDraw].index,
                          kPlace[knSelEnter].index, kPlace[knSelExit].index});
         put_page(rdram, {kMenuLoad, kMoreItems, sel(kMainNode), 0, 1, 0, 0, kPlace[knSelUpdate].index, kPlace[knSelDraw].index,
                          kPlace[knSelEnter].index, kPlace[knSelExit].index});
@@ -645,7 +683,8 @@ namespace {
         }
     }
     enum { kLoadRow = 2, kSaveRow = 3, kTrackRow = 4, kBattleOptionsRow = 5 };
-    enum { kDisplayRow = 5, kMapRow = 6, kSpeedRow = 7, kRumbleRow = 8 };
+    // Options in the pause: Video, Graphics, Audio, Rumble. The game's are Speech, Effects, Music, Sound, Display, Map, Speed.
+    enum { kPauseMoreRow, kDisplayRow, kMapRow, kSpeedRow, kSpeechRow, kSoundRow = kSpeechRow + 3, kRumbleRow, kPauseRows };
 
     void install_pause(uint8_t* rdram) {
         put_words(rdram);
@@ -662,12 +701,12 @@ namespace {
             MEM_H(2, at(pau(kBattlePos))) = 146;
         }
         if (as_expected(rdram, pau(kPauseOptionsList), 7, pau(kPauseOptionsItems), "pause options")) {
-            for (int row = 0; row < 7; row++) copy_item(rdram, kPauseOptionsRows, row < kMoreRow ? row : row + 1, pau(kPauseOptionsItems), row);
-            put_item(rdram, kPauseOptionsRows, kMoreRow, 0, action, g_word[kwMoreOptions]);
+            for (int row = 0; row < 7; row++) copy_item(rdram, kPauseOptionsRows, row < 4 ? kSpeechRow + row : kDisplayRow + row - 4, pau(kPauseOptionsItems), row);
+            put_item(rdram, kPauseOptionsRows, kPauseMoreRow, 0, action, g_word[kwMoreOptions]);
             put_item(rdram, kPauseOptionsRows, kRumbleRow, 1, action, g_word[kwIntensity]);
             // Display, Map and Speed are the race's instruments.
             for (int row = kDisplayRow; battle && row <= kSpeedRow; row++) MEM_H(row * kItemSize + kEnabled, at(kPauseOptionsRows)) = 2;
-            set_list(rdram, pau(kPauseOptionsList), 9, kPauseOptionsRows);
+            set_list(rdram, pau(kPauseOptionsList), kPauseRows, kPauseOptionsRows);
             MEM_H(2, at(pau(kPauseOptionsPos))) = battle ? 140 : 160;
             if (battle) MEM_W(kPrevious, at(pau(kPauseOptionsNode))) = (int32_t)pau(kBattleNode);
         }
@@ -679,7 +718,7 @@ namespace {
             copy_item(rdram, kSureRows, i, sure, i);
             MEM_H(i * kItemSize + kAction, at(kSureRows)) = (int16_t)action;
         }
-        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 150, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 156, kStandard, draw, kNothing, kNothing});
         put_page(rdram, {kPauseRumble, kRumbleRows, options, 4, 1, 80, 140, kStandard, draw, kNothing, kNothing});
         put_page(rdram, {kPauseLoad, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
         put_page(rdram, {kPauseSave, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
@@ -708,6 +747,49 @@ namespace {
         } else {
             original(rdram, ctx, knSelAction);
         }
+    }
+
+    // ---- The language: 3 is Portuguese ------------------------------------------------------------
+    int chosen_language(uint8_t* rdram) { return bar::portuguese::chosen(rdram) ? 3 : language(rdram); }
+
+    // English counts in miles, the others in kilometres (gOptionsSpeed, as func_selection_00403E78 sets it).
+    void after_language(uint8_t* rdram, int now) {
+        bar_nx_set_option(kPortuguese, now == 3);
+        MEM_B(0x179, at(kSettings)) = now == 0 ? 1 : 0;
+    }
+
+    // The language page: A on one of the four.
+    void sel_language(uint8_t* rdram, recomp_context* ctx) {
+        const gpr list = at(sel(kLanguageList));
+        const int before = chosen_language(rdram), now = MEM_H(kSelected, list);
+        if ((uint32_t)MEM_W(kItems, list) != kLanguageRows) return original(rdram, ctx, knSelLanguage);
+        if (now == 3) MEM_H(kSelected, list) = 0;       // the game's function takes the number that is selected
+        Game{rdram, ctx}.call(func_selection_0041ABFC);
+        MEM_H(kSelected, list) = (int16_t)now;
+        if (now != before) after_language(rdram, now);
+    }
+
+    // Language in Options, left and right: func_selection_00403E78 for four. It changes the titles' pictures, of which each
+    // of the game's languages has its own.
+    void sel_language_row(uint8_t* rdram, recomp_context* ctx) {
+        if (current(rdram, false) != sel(kOptionsNode)) return original(rdram, ctx, knSelLanguageRow);
+        constexpr int kTitles[3][13] = {{0x31, 0x4A, 0x6, 0x3C, 0x14, 0x4B, 0x1C, 0x41, 0x3F, 0x44, 0x15, 0x18, 0x56F},
+                                        {0x57C, 0x5A1, 0x58D, 0x599, 0x58F, 0x5A3, 0x595, 0x59F, 0x591, 0x593, 0x597, 0x59D, 0x44},
+                                        {0x57B, 0x5A0, 0x58C, 0x598, 0x58E, 0x5A2, 0x594, 0x59E, 0x590, 0x592, 0x596, 0x59C, 0x44}};
+        const Game game{rdram, ctx};
+        const int before = chosen_language(rdram), old = language(rdram);
+        MEM_W(0, at(kStep)) = before;
+        game.call(func_selection_00401964, kStep, 0, 3);
+        const int now = MEM_W(0, at(kStep)), fresh = now == 3 ? 0 : now;
+        if (now == before) return;
+        if (fresh != old) {
+            game.exported(kGfxMgr, 0x74);
+            for (const int id : kTitles[old]) game.call(uvUnloadFile, kUVTX, id);
+            MEM_W(0, at(kLanguage)) = fresh;
+            game.exported(kGfxMgr, 0x74);
+            for (const int id : kTitles[fresh]) game.call(uvLoadFile, kUVTX, id);
+        }
+        after_language(rdram, now);
     }
 
     // The five pictures that the titles of our pages are made of. The game loads those of its own language only.
@@ -743,7 +825,7 @@ namespace {
         page.exported(kGfxState, 0x10, 0xBE7C0000u);
         page.exported(0x80025C14, 0x10, (int32_t)MEM_H(0, at(sel(kBackground))));       // uvsprt: draws one
         page.exported(kGfxState, 0x54);
-        if (node == kMenuMore) more_draw(page, node, 160, 78);
+        if (node == kMenuMore) more_draw(page, node, 160);
         else draw_slots(page, 56, 193);
         page.exported(kFont, 0x28);
     }
@@ -823,7 +905,7 @@ namespace {
             open_slots(rdram);
         } else if (battle && row == kBattleOptionsRow) {
             page.call(func_pause_004020F0);
-        } else if (node == pau(kPauseOptionsNode) && row == kMoreRow) {
+        } else if (node == pau(kPauseOptionsNode) && row == kPauseMoreRow) {
             open_page(rdram, kPauseMore);
         } else if (node == pau(kPauseOptionsNode) && row == kRumbleRow) {
             int ports[4];
@@ -877,7 +959,7 @@ namespace {
         if (node == now) return;
         const uint32_t options = pau(kPauseOptionsNode);
         if (now == options && (node == kPauseMore || node == kPauseRumble)) {
-            MEM_H(kSelected, at(list_of(rdram, now))) = node == kPauseMore ? kMoreRow : kRumbleRow;
+            MEM_H(kSelected, at(list_of(rdram, now))) = node == kPauseMore ? kPauseMoreRow : kRumbleRow;
         }
         const bool wanted = MEM_W(0xA4, at(kSettings)) == 6 && (now == options || now == kPauseRumble || now == kPauseMore);
         if (wanted != g_battle_bars) {
@@ -920,8 +1002,8 @@ namespace {
         page.font(1);
         const int height = page.height(), row_height = height + 4;
         const int left = MEM_H(0, pos), x = left + page.width(pau(kColumn));
-        int y[9], next = MEM_H(2, pos);
-        for (int row = 0; row < 9; row++) {
+        int y[kPauseRows], next = MEM_H(2, pos);
+        for (int row = 0; row < kPauseRows; row++) {
             y[row] = next;
             if (MEM_H(row * kItemSize + kEnabled, at(items)) != 2) next -= row_height;
         }
@@ -931,15 +1013,17 @@ namespace {
         const bool one = controllers(ports) == 1;
         begin_bars(page);
         constexpr int kVolumes[3] = {0x20, 0x1C, 0x18};     // Speech, Effects, Music
-        for (int row = 0; row < 3; row++) bar(page, MEM_W(kVolumes[row], at(kSettings)), 8, x, y[row]);
-        if (one) bar(page, bar_nx_rumble(ports[0]) / 10, 10, x, y[kRumbleRow]);
+        for (int i = 0; i < 3; i++) bar(page, MEM_W(kVolumes[i], at(kSettings)), 8, x, y[kSpeechRow + i]);
+        const bool rumbles = bar_nx_rumble(ports[0]) > 0;
+        if (one && rumbles) bar(page, bar_nx_rumble(ports[0]) / 10, 10, x, y[kRumbleRow]);
         page.exported(kGfxState, 0x54);
 
         const auto value = [&](int row, uint32_t text) {
             if (MEM_H(row * kItemSize + kEnabled, at(items)) != 2) page.text(x, y[row], 1, row == selected ? kChosen : kNormal, text);
         };
         const auto word = [&](int index, bool first) { return (uint32_t)MEM_W(lang * 0x20 + index * 8 + (first ? 0 : 4), at(pau(kValues))); };
-        value(3, word(0, setting(0x178) != 0));
+        if (one && !rumbles) value(kRumbleRow, g_word[kwOff][lang]);
+        value(kSoundRow, word(0, setting(0x178) != 0));
         value(kDisplayRow, word(1, display));
         value(kMapRow, (uint32_t)MEM_W((lang * 3 + (display ? setting(0x17B) : 0)) * 4, at(pau(kMaps))));
         value(kSpeedRow, word(3, setting(0x179) != 0));
@@ -948,8 +1032,8 @@ namespace {
             page.font(1);
             page.text(left - page.width(text) - 10, y[row], 1, kHeading, text);
         };
-        heading(0, (uint32_t)MEM_W(lang * 8, at(pau(kHeadings))));
-        heading(kMoreRow, g_word[kwVideo][lang]);
+        heading(kSpeechRow, (uint32_t)MEM_W(lang * 8, at(pau(kHeadings))));
+        heading(kPauseMoreRow, g_word[kwVideo][lang]);
         if (MEM_H(kDisplayRow * kItemSize + kEnabled, at(items)) != 2) heading(kDisplayRow, (uint32_t)MEM_W(lang * 8 + 4, at(pau(kHeadings))));
         heading(kRumbleRow, g_word[kwRumble][lang]);
         page.exported(kFont, 0x28);     // and again: the names are still to come
@@ -962,7 +1046,7 @@ namespace {
         constexpr int kTitleY = 198;
         if (node == kPauseMore) {
             draw_backdrop(page, g_word[kwMoreOptions][lang], kTitleY - 14);
-            more_draw(page, node, 160, 60);
+            more_draw(page, node, 160);
         } else if (node == kPauseLoad || node == kPauseSave) {
             draw_backdrop(page, g_word[node == kPauseLoad ? kwLoadState : kwSaveState][lang], kTitleY, 0xB4);
             draw_slots(page, 56, 189);
@@ -977,8 +1061,14 @@ namespace {
             page.font(1);
             const int row_height = page.height() + 4, x = MEM_H(0, pos) + page.width(g_word[kwController4][lang]) + 16;
             begin_bars(page);
-            for (int i = 0; i < count; i++) bar(page, bar_nx_rumble(ports[i]) / 10, 10, x, MEM_H(2, pos) - i * row_height);
+            for (int i = 0; i < count; i++) {
+                if (bar_nx_rumble(ports[i]) > 0) bar(page, bar_nx_rumble(ports[i]) / 10, 10, x, MEM_H(2, pos) - i * row_height);
+            }
             page.exported(kGfxState, 0x54);
+            const int selected = selected_in(rdram, node);
+            for (int i = 0; i < count; i++) {
+                if (bar_nx_rumble(ports[i]) <= 0) page.text(x, MEM_H(2, pos) - i * row_height, 1, i == selected ? kChosen : kNormal, g_word[kwOff][lang]);
+            }
         } else {
             original(rdram, ctx, knPauseDraw);
         }
@@ -986,7 +1076,7 @@ namespace {
 
     void put_native(uint8_t* rdram, bool paused) {
         constexpr recomp_func_t* kFunctions[kNatives] = {sel_action, sel_draw, sel_update, sel_enter, sel_exit, pause_action, pause_draw,
-                                                         pause_slots, pause_update, pause_page_draw, pause_options};
+                                                         pause_slots, pause_update, pause_page_draw, pause_options, sel_language, sel_language_row};
         for (int i = 0; i < kNatives; i++) {
             const uint32_t address = kNative + (uint32_t)i * 4;
             recomp::overlays::add_loaded_function((int32_t)address, kFunctions[i]);
@@ -1105,6 +1195,7 @@ extern "C" int bar_menus_title(uint8_t* rdram, recomp_context* ctx) {
                                       {T, 40, 47, 0}, {C, 28, 33, 0}, {T, 17, 24, 0}, {C, 28, 33, 0}, {E, 24, 32, 1}};
     constexpr Letters kMoreTitle[] = {{M, 0, 14, 0}, {C, 39, 47, 0}, {C, 33, 39, 0}, {E, 24, 32, 1}, {O, 3, 58, 0}};
     const uint32_t node = current(rdram, false);
+    if (bar::portuguese::title(rdram, ctx, node == kMenuLoad ? "CARREGAR JOGO" : node == kMenuMore ? "MAIS OP\xC7\xD5""ES" : nullptr)) return 1;
     if (node == kMenuLoad) draw_title({rdram, ctx}, kLoadTitle, sizeof(kLoadTitle) / sizeof(*kLoadTitle), 0x2D);
     else if (node == kMenuMore) draw_title({rdram, ctx}, kMoreTitle, sizeof(kMoreTitle) / sizeof(*kMoreTitle), 0x2B);
     else return 0;

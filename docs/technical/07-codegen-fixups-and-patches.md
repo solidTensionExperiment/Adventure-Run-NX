@@ -344,6 +344,17 @@ Marked `BAR PAKS:`, at the top of `func_pause_0040423C`, into `src/main/bar_cont
 between two frames in every screen, with nothing but the loop on its native stack. `src/main/bar_savestate.cpp` takes and puts back states there
 ([05](05-runtime-host.md#save-states)). The hook goes after the label, where `$t0` has been loaded from either side.
 
+#### Rule W — Portuguese
+
+Marked `BAR WORDS:`, into `src/main/bar_portuguese.cpp`; the Switch build only.
+
+* `ctx->r5 = bar_font_text(rdram, string, font)` at the top of `_uvFontStrWidth`, and the same with `$a2` and the module's current font at the top of `uvFontPrintStr`. It gives
+  the string's translation, in a buffer above the N64's memory, or the string itself. Both, so that a centred text is measured in the language it is drawn in.
+* `bar_font_loaded(rdram, ctx)` before the return of `func_uvfontld_rom_00400050`: the font gets the letters with accents.
+
+For the game the language stays English. A fourth column in its tables was looked at first: every text is reached through `table[language]`, in twelve modules, and a
+fourth would read the next text's English.
+
 ---
 
 ## Part 2 — MIPS patches

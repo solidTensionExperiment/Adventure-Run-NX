@@ -8,13 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include "language.h"
 #include "ultramodern/renderer_context.hpp"
 
 struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1";
+inline const char* const kPortVersion = "1.1.1";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -39,6 +40,9 @@ struct Settings {
     int stretch = 0;
     // 1 = raise the CPU to 1785 MHz (the console's own boost-mode clock) while the game runs.
     int cpu_boost = 1;
+    // Handheld mode: 1 = the CPU's and the GPU's clocks follow the load (clocks_switch.cpp).
+    int auto_clock = 1;
+    int portuguese = 0;
     // GLideN64 bilinearMode: 1 = standard bilinear filtering, 0 = N64 3-point filtering.
     int bilinear = 1;
     // 1 = swap N64 A/B onto the Switch's B/A buttons (by position instead of by label).
@@ -52,7 +56,7 @@ struct Settings {
     int antialias = 1;
     // 1 = use <data dir>/hd_textures.bin when it is there (scripts/make-hd-textures.py).
     int hd_textures = 1;
-    // The picture as on an old television: 0 = off, 1 to 5 (screen_filter.cpp).
+    // A beta. The picture as on an old television, or clearer: 0 = off, 1 to 5 (screen_filter.cpp).
     int shader = 0;
     // How far away things are still drawn, in percent of the N64's (src/main/bar_frustum.cpp).
     int draw_distance = 150;
@@ -74,6 +78,10 @@ bool hd_textures_now();
 bool widescreen_now();
 void set_widescreen(bool on);
 void set_hd_textures(bool on);
+bool auto_clock_now();
+void set_auto_clock(bool on);
+// Goes up with every change of what the picture costs.
+unsigned video_changes();
 // A moment of vibration at the player's strength (input_switch.cpp, main thread).
 void rumble_test(int port);
 // Stops the vibration, and keeps it off until called with false (input_switch.cpp, main thread).
@@ -90,6 +98,7 @@ bool make_gl_context();
 // How long the last display list took (render_gliden64.cpp, graphics thread).
 double last_draw_ms();
 bool driving_now();
+bool race_now();        // the same, paused or not
 int screen_width();
 int screen_height();
 
@@ -172,10 +181,14 @@ void audio_queue_samples(int16_t* samples, size_t sample_count);
 size_t audio_frames_remaining();
 void audio_set_frequency(uint32_t frequency);
 
-// CPU clock boost (platform/clocks_switch.cpp).
-void clocks_boost();
+// The CPU's and the GPU's clocks (platform/clocks_switch.cpp).
+void clocks_start();
 void clocks_restore();
 // Called when the game loses (HOME menu, sleep) or regains focus.
 void clocks_focus(bool in_focus);
+// sys-clk sets them for this title, so the port leaves them alone.
+bool clocks_taken();
+// How many pictures of the game have been drawn since the start (render_gliden64.cpp, any thread).
+uint32_t drawn_frames();
 
 } // namespace bar::nx

@@ -25,9 +25,16 @@ namespace {
     std::atomic<int> g_resolution{3};
     std::atomic<int> g_rumble[4]{{100}, {100}, {100}, {100}};
     std::atomic<int> g_rumble_on[4]{{100}, {100}, {100}, {100}};     // the last one above 0, for X in the game
-    std::atomic<bool> g_antialias{true}, g_hd_textures{true}, g_widescreen{true};
+    std::atomic<bool> g_antialias{true}, g_hd_textures{true}, g_widescreen{true}, g_auto_clock{true}, g_portuguese{false};
     std::atomic<int> g_shader{0};
+    std::atomic<unsigned> g_video_changes{0};
     std::atomic<bool> g_unsaved{false};
+
+    // A setting that costs or saves time: the clocks look closer for a while (clocks_switch.cpp).
+    void video_changed() {
+        g_video_changes.fetch_add(1, std::memory_order_relaxed);
+        g_unsaved.store(true);
+    }
 
     struct Key {
         const char* name;
@@ -46,7 +53,10 @@ namespace {
         {"hud_edges", &bar::nx::Settings::hud_edges, 0, 1,
          "16:9 races: 1 = the HUD at the screen edges, 0 = the HUD in the middle 4:3"},
         {"stretch", &bar::nx::Settings::stretch, 0, 1, "Menus: 0 = original 4:3 picture, 1 = stretched to fill the screen"},
-        {"cpu_boost", &bar::nx::Settings::cpu_boost, 0, 1, "1 = run the CPU at 1785 MHz while playing"},
+        {"cpu_boost", &bar::nx::Settings::cpu_boost, 0, 1, "1 = run the CPU at 1785 MHz while playing; in handheld mode only with auto_clock=0"},
+        {"auto_clock", &bar::nx::Settings::auto_clock, 0, 1,
+         "Handheld mode only: 1 = the CPU's and the GPU's clocks follow what the game needs, 0 = they do not; sys-clk goes"
+         " first when it sets them for this title. Also in Options, More Options"},
         {"bilinear", &bar::nx::Settings::bilinear, 0, 1, "1 = standard bilinear filtering, 0 = N64 3-point"},
         {"swap_ab", &bar::nx::Settings::swap_ab, 0, 1, "1 = swap the A and B buttons"},
         {"wheel_angle", &bar::nx::Settings::wheel_angle, 10, 80,
@@ -62,7 +72,10 @@ namespace {
         {"hd_textures", &bar::nx::Settings::hd_textures, 0, 1,
          "1 = use the HD textures in hd_textures.bin when it is there; also in Options, More Options"},
         {"shader", &bar::nx::Settings::shader, 0, bar::nx::kScreenFilters - 1,
-         "Not used in this version: the picture is never filtered"},
+         "Beta, it can cause glitches and slowdowns: 0 = off, 1 = Scanlines, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
+         " 5 = HD Vivid; also in Options, More Options, and in the port's menu"},
+        {"portuguese", &bar::nx::Settings::portuguese, 0, 1,
+         "1 = Portuguese (Brazil) instead of English; also in Options, Language"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
          "How far away trees, fences and hills appear, in percent: 100 = as on the N64; more costs speed"},
     };
@@ -93,7 +106,8 @@ namespace {
     // default changed after that version are not read from it (once: the rewrite stamps the current
     // version). Version 2 (0.5.0): widescreen 0 -> 1. Version 3 (0.5.4): wheel_angle 40 -> 25, for
     // files that still have the 40. Version 4 (0.5.9): rumble and vibration became one strength a player.
-    constexpr int kSettingsVersion = 4;
+    // Version 5 (1.1.1): the shaders are back; a choice from before 1.0, not seen since, is not brought back.
+    constexpr int kSettingsVersion = 5;
 
     void write_file() {
         std::ofstream out(bar::nx::data_dir() / "settings.ini", std::ios::trunc);
@@ -121,6 +135,15 @@ namespace {
 
 const bar::nx::Settings& bar::nx::settings() {
     return g_settings;
+}
+
+// The notice is drawn before anything else, the log included.
+void bar::nx::load_language() {
+    std::ifstream in(data_dir() / "settings.ini");
+    for (std::string line; std::getline(in, line);) {
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && trim(line.substr(0, eq)) == "portuguese") g_portuguese.store(std::atoi(line.c_str() + eq + 1) != 0);
+    }
 }
 
 void bar::nx::load_settings() {
@@ -159,6 +182,9 @@ void bar::nx::load_settings() {
                 vibration = std::atoi(value.c_str()) != 0;
                 continue;
             }
+            if (name == "shader" && fileVersion < 5) {
+                continue;
+            }
             if (name.compare(0, kControlsPrefix.size(), kControlsPrefix) == 0) {
                 std::lock_guard lock{g_controls_mutex};
                 g_controls[name] = value;
@@ -191,11 +217,13 @@ void bar::nx::load_settings() {
     g_hd_textures.store(g_settings.hd_textures != 0, std::memory_order_relaxed);
     g_widescreen.store(g_settings.widescreen != 0, std::memory_order_relaxed);
     g_shader.store(g_settings.shader, std::memory_order_relaxed);
+    g_auto_clock.store(g_settings.auto_clock != 0, std::memory_order_relaxed);
+    g_portuguese.store(g_settings.portuguese != 0, std::memory_order_relaxed);
     write_file();
-    std::printf("[bar-nx] settings: resolution=%d widescreen=%d hud_edges=%d stretch=%d cpu_boost=%d bilinear=%d"
+    std::printf("[bar-nx] settings: resolution=%d widescreen=%d hud_edges=%d stretch=%d cpu_boost=%d auto_clock=%d shader=%d bilinear=%d"
                 " swap_ab=%d wheel_angle=%d wheel_invert=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d draw_distance=%d (file version %d)\n",
                 g_settings.resolution, g_settings.widescreen, g_settings.hud_edges, g_settings.stretch,
-                g_settings.cpu_boost, g_settings.bilinear, g_settings.swap_ab, g_settings.wheel_angle, g_settings.wheel_invert,
+                g_settings.cpu_boost, g_settings.auto_clock, g_settings.shader, g_settings.bilinear, g_settings.swap_ab, g_settings.wheel_angle, g_settings.wheel_invert,
                 g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.antialias, g_settings.hd_textures, g_settings.draw_distance, fileVersion);
     bar_set_draw_distance(g_settings.draw_distance / 100.0f);
     for (const auto& [name, value] : g_settings.gliden64) {
@@ -219,7 +247,7 @@ bool bar::nx::antialias_now() {
 
 void bar::nx::set_antialias(bool on) {
     g_antialias.store(on, std::memory_order_relaxed);
-    g_unsaved.store(true);
+    video_changed();
 }
 
 bool bar::nx::hd_textures_now() {
@@ -228,7 +256,7 @@ bool bar::nx::hd_textures_now() {
 
 void bar::nx::set_hd_textures(bool on) {
     g_hd_textures.store(on, std::memory_order_relaxed);
-    g_unsaved.store(true);
+    video_changed();
 }
 
 bool bar::nx::widescreen_now() {
@@ -237,16 +265,33 @@ bool bar::nx::widescreen_now() {
 
 void bar::nx::set_widescreen(bool on) {
     g_widescreen.store(on, std::memory_order_relaxed);
-    g_unsaved.store(true);
+    video_changed();
 }
 
 int bar::nx::screen_filter_now() {
-    return kShadersEnabled ? g_shader.load(std::memory_order_relaxed) : 0;
+    return g_shader.load(std::memory_order_relaxed);
 }
 
 void bar::nx::set_screen_filter(int filter) {
     g_shader.store(filter, std::memory_order_relaxed);
-    g_unsaved.store(true);
+    video_changed();
+}
+
+bool bar::nx::portuguese_now() {
+    return g_portuguese.load(std::memory_order_relaxed);
+}
+
+bool bar::nx::auto_clock_now() {
+    return g_auto_clock.load(std::memory_order_relaxed);
+}
+
+void bar::nx::set_auto_clock(bool on) {
+    g_auto_clock.store(on, std::memory_order_relaxed);
+    video_changed();
+}
+
+unsigned bar::nx::video_changes() {
+    return g_video_changes.load(std::memory_order_relaxed);
 }
 
 int bar::nx::resolution_now() {
@@ -261,10 +306,12 @@ void bar::nx::settings_poll() {
         g_settings.hd_textures = hd_textures_now() ? 1 : 0;
         g_settings.shader = g_shader.load(std::memory_order_relaxed);
         g_settings.widescreen = widescreen_now() ? 1 : 0;
+        g_settings.auto_clock = auto_clock_now() ? 1 : 0;
+        g_settings.portuguese = portuguese_now() ? 1 : 0;
         write_file();
-        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d widescreen=%d saved\n", g_settings.resolution,
+        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d widescreen=%d auto_clock=%d saved\n", g_settings.resolution,
                     g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.antialias,
-                    g_settings.hd_textures, g_settings.shader, g_settings.widescreen);
+                    g_settings.hd_textures, g_settings.shader, g_settings.widescreen, g_settings.auto_clock);
     }
 }
 
@@ -275,7 +322,7 @@ extern "C" int bar_nx_resolution() {
 
 extern "C" void bar_nx_set_resolution(int factor) {
     g_resolution.store(factor, std::memory_order_relaxed);
-    g_unsaved.store(true);
+    video_changed();
 }
 
 extern "C" int bar_nx_option(int option) {
@@ -283,6 +330,10 @@ extern "C" int bar_nx_option(int option) {
         case 0: return bar::nx::widescreen_now() ? 1 : 0;
         case 1: return bar::nx::antialias_now() ? 1 : 0;
         case 2: return bar::nx::hd_textures_now() ? 1 : 0;
+        case 4: return bar::nx::screen_filter_now();
+        case 5: return bar::nx::auto_clock_now() ? 1 : 0;
+        case 6: return bar::nx::clocks_taken() ? 1 : 0;
+        case 7: return bar::nx::portuguese_now() ? 1 : 0;
         default: {
             static const bool there = [] {
                 std::error_code error;
@@ -297,6 +348,12 @@ extern "C" void bar_nx_set_option(int option, int value) {
     if (option == 0) bar::nx::set_widescreen(value != 0);
     if (option == 1) bar::nx::set_antialias(value != 0);
     if (option == 2) bar::nx::set_hd_textures(value != 0);
+    if (option == 4) bar::nx::set_screen_filter(value);
+    if (option == 5) bar::nx::set_auto_clock(value != 0);
+    if (option == 7) {
+        g_portuguese.store(value != 0, std::memory_order_relaxed);
+        g_unsaved.store(true);
+    }
 }
 
 // X on the game's controller screen (src/main/bar_controller.cpp), on the game's thread.

@@ -183,6 +183,7 @@ namespace {
     // 2026-12-20, run ms3).
     std::atomic<int> g_paused{0};
     std::atomic<unsigned int> g_game_state{0};
+    std::atomic<uint32_t> g_drawn_frames{0};
 
     // GLideN64 AspectRatio values (Config.h).
     constexpr int kAspectStretch = 0;
@@ -337,6 +338,7 @@ namespace {
             const uint64_t us = elapsed_us(start);
             g_last_draw_us = us;
             perf.tasks++;
+            g_drawn_frames.fetch_add(1, std::memory_order_relaxed);
             perf.draw_us += us;
             perf.draw_max_us = std::max(perf.draw_max_us, us);
             report_bad_commands();
@@ -441,6 +443,15 @@ extern "C" void bar_rt64_set_hud_paused(int paused) {
 bool bar::nx::driving_now() {
     const unsigned state = g_game_state.load(std::memory_order_relaxed);
     return (state == 5 || state == 6) && g_paused.load(std::memory_order_relaxed) == 0;
+}
+
+bool bar::nx::race_now() {
+    const unsigned state = g_game_state.load(std::memory_order_relaxed);
+    return state == 5 || state == 6;
+}
+
+uint32_t bar::nx::drawn_frames() {
+    return g_drawn_frames.load(std::memory_order_relaxed);
 }
 
 double bar::nx::last_draw_ms() {
