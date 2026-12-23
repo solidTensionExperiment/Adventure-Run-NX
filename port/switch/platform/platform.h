@@ -14,7 +14,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "0.7.0";
+inline const char* const kPortVersion = "1.0";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -71,6 +71,8 @@ void set_rumble(int port, int percent);
 bool antialias_now();
 void set_antialias(bool on);
 bool hd_textures_now();
+bool widescreen_now();
+void set_widescreen(bool on);
 void set_hd_textures(bool on);
 // A moment of vibration at the player's strength (input_switch.cpp, main thread).
 void rumble_test(int port);
@@ -130,7 +132,7 @@ void draw_first_picture(const uint32_t* pixels);    // loading_screen.cpp
 bool notice_pending();
 const uint32_t* notice_picture();
 // Pin the race HUD to the side edges (GLideN64 patch, GraphicsDrawer.cpp). gliden64_glue.cpp.
-void set_gliden64_hud_anchor(bool on, bool battle);
+void set_gliden64_hud_anchor(bool on, bool battle, bool race43);
 // Animated 4:3 <-> 16:9: the picture t of the way to 16:9 (gliden64_glue.cpp).
 void set_gliden64_blend(float t);
 // The same picture is presented again; the HD textures on or off (gliden64_glue.cpp).

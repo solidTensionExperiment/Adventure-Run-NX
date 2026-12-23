@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -66,11 +66,13 @@ In a race, with the **Standard** pattern:
 In the menus A selects, B goes back, and the left stick or the D-pad moves.
 
 **− and + held for 1 s** pause the game, wherever it is, and open the port's menu: the strength of the vibration for each
-connected player, anti-aliasing, the HD textures, *Shaders*, *Save State*, *Load State* and *Close Game*. Up and down choose, left and right change, B goes back
+connected player, anti-aliasing, the HD textures, *Shaders*, *Screen* and *Close Game*, after *Load State* and *Save State*. Up and down choose, left and right change, B goes back
 to the game. The version and the project's address are at the bottom.
 
-**Shaders** show the picture as an old television would: *Scanlines*, *CRT TV*, *Curved CRT*, *Composite Video* (soft, with colours that bleed) and *Retro Pixels*
-(320x240 squares). Off by default; the picture behind the menu shows each one at once.
+**Shaders** show the picture as an old television would: *Scanlines*, *CRT TV*, *Curved CRT*, and *Composite Video* (soft, with colours that bleed);
+*HD Vivid* instead makes it sharper and more colourful. Off by default; the picture behind the menu shows each one at once.
+
+**Screen** is *16:9* or *4:3*, the original game's picture everywhere: races, two to four players, Beetle Battle, intro and demo. It changes when the menu closes.
 
 **Save State** and **Load State** have four slots, each with a picture, the track and the time. A saves or loads; a slot that is in use is only replaced after a
 second A. After loading the game waits for A. A state keeps everything, in the middle of a race too, and also after the console was off. It does not replace the game's own save: the
@@ -128,7 +130,7 @@ Changes to the file apply at the next start.
 | Key | Default | Meaning |
 |---|---|---|
 | `resolution` | `3` | the same as *Options > Resolution*: rendering resolution in multiples of the N64's 320x240: `3` = 960x720 (the 720p screen's height), `2` = 640x480, `1` = native (fastest), `4` = 1280x960 (*Very High*); `0` = the screen's resolution |
-| `widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = races like the menus |
+| `widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = everything in the original 4:3; *Screen* in the port's menu |
 | `hud_edges` | `1` | in 16:9 races, the HUD at the screen's side edges; `0` = the HUD in the middle 4:3 |
 | `stretch` | `0` | `1` stretches the menus (and races with `widescreen=0`) to fill the screen |
 | `cpu_boost` | `1` | runs the CPU at 1785 MHz while the game is in focus (restored in the HOME menu and on exit) |
@@ -139,7 +141,7 @@ Changes to the file apply at the next start.
 | `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the port's menu too |
 | `antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; in the port's menu too |
 | `hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); in the port's menu too |
-| `shader` | `0` | the picture as on an old television: `1` Scanlines, `2` CRT TV, `3` Curved CRT, `4` Composite Video, `5` Retro Pixels; in the port's menu too |
+| `shader` | `0` | the picture as on an old television: `1` Scanlines, `2` CRT TV, `3` Curved CRT, `4` Composite Video, `5` HD Vivid (sharper, more colourful); in the port's menu too |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: the pattern and the Custom map of a player who has used both kinds of controller |
 | `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |
 

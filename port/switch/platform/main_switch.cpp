@@ -498,7 +498,7 @@ int main(int argc, char** argv) {
     }).detach();
 
     recomp::Version project_version{};
-    recomp::Version::from_string(bar::nx::kPortVersion, project_version);
+    recomp::Version::from_string(std::string(bar::nx::kPortVersion) + ".0", project_version);
 
     recomp::rsp::callbacks_t rsp_callbacks{};
     rsp_callbacks.get_rsp_microcode = get_rsp_microcode;

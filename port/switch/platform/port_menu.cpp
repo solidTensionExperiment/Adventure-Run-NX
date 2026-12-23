@@ -31,7 +31,7 @@
 namespace {
     using namespace bar::nx;
 
-    enum Kind { kRumble, kAntialias, kHdTextures, kShaders, kSave, kLoad, kClose };
+    enum Kind { kRumble, kAntialias, kHdTextures, kShaders, kAspect, kSave, kLoad, kClose };
     struct Row { Kind kind; int port; };
 
     std::atomic<bool> g_open{false};
@@ -150,7 +150,7 @@ namespace {
         if (g_page == Page::Save || g_page == Page::Load) return draw_slots();
         if (g_page == Page::Ready) return draw_ready();
         const GameFont& font = game_font();
-        // With four players there are ten rows, which have to be lower for the menu to fit.
+        // With four players there are eleven rows, which have to be lower for the menu to fit.
         const int kRowHeight = std::min(58, (kMenuScreenHeight - 16 - kTop - kBottom) / (int)g_rows.size());
         const int width = kPanel, height = kTop + (int)g_rows.size() * kRowHeight + kBottom;
         std::vector<uint32_t> p = panel(width, height);
@@ -195,6 +195,10 @@ namespace {
                 case kShaders:
                     name = "Shaders";
                     value = std::string("< ") + screen_filter_name(screen_filter_now()) + " >";
+                    break;
+                case kAspect:
+                    name = "Screen";
+                    value = widescreen_now() ? "< 16:9 >" : "< 4:3 >";
                     break;
                 case kSave:
                     name = "Save State";
@@ -309,6 +313,9 @@ namespace {
             case kShaders:
                 set_screen_filter((screen_filter_now() + step + kScreenFilters) % kScreenFilters);
                 break;
+            case kAspect:
+                set_widescreen(!widescreen_now());
+                break;
             case kSave: case kLoad: case kClose:
                 break;
         }
@@ -323,15 +330,14 @@ void bar::nx::port_menu_show(unsigned players, unsigned keys, uint64_t now) {
     if (!ultramodern::is_game_started() || !game_font().loaded()) {
         return;
     }
-    g_rows.clear();
+    g_rows = {{kLoad, 0}, {kSave, 0}};
     for (int port = 0; port < 4; port++) {
         if (players & (1u << port)) g_rows.push_back({kRumble, port});
     }
     g_rows.push_back({kAntialias, 0});
     g_rows.push_back({kHdTextures, 0});
     g_rows.push_back({kShaders, 0});
-    g_rows.push_back({kSave, 0});
-    g_rows.push_back({kLoad, 0});
+    g_rows.push_back({kAspect, 0});
     g_rows.push_back({kClose, 0});
     g_page = Page::Main;
     g_step = Step::Choose;

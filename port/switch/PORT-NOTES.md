@@ -1053,6 +1053,19 @@ that, `SendVibrationValueInBool` (212, since 11.0.0; [switchbrew](https://switch
 becomes the share of the time it is on, in steps of 15 ms and never less than two of them. The log has the motor's type and hid's first answer; if hid refuses,
 amplitudes are sent as before. Host run `btb`: about 30 commands a second and half of the time on, in the grass. **Not verified on a console.**
 
+## Three pointers outside the N64's memory (1.0)
+
+A Beetle Battle's state loaded by a new process ended the game ("Failed to find function at 0xC4D00008", host run `as2`, 0.7.0); within one process it had worked (`sb2`). The recompiled `uvgfxstate`,
+`uvsprt`, `uvimtx` and `uvfont` keep three pointers at the addresses their sections were linked for, 0x86402560, 0x86402568 and 0x8510578C, which are above the 8 MB that a state copies. A scan
+of `RecompiledFuncs` for constant addresses found no others. They point to the modules GMGR, STAT and CBCK; `restore_linked_pointers` reads them from the game's own table of files after a load, so states made with
+0.7.0 are good too. Host: table and live pointers equal in a race (`sv3`), 0.7.0's Battle and two-player states loaded by new processes (`rp1`, `rp2`).
+
+## Screen: 16:9 or 4:3 (1.0)
+
+`widescreen` in `settings.ini`, now also in the port's menu. 0 makes `wanted_gliden64_aspect` answer 4:3 for every scene; the wider quarters, the battle's places and the HUD at the edges all depend on that answer, so
+nothing else is switched. It takes effect when the menu closes, because the picture behind it was drawn for the other width. Host: 16:9, 4:3 and back in a race (`as1`), Battle (`as2`)
+and race (`as3`) with two players; intro and demo (`in43`) and a four-player Battle (`q43`) in 4:3. The lines between the players stopped short of the edges there, as in the N64's inset picture; `g_barRace43` lets them reach the edges as in 16:9. The bands above and below the demo are the game's.
+
 ## Save states (0.7.0)
 
 How it works: [05, *Save states*](../../docs/technical/05-runtime-host.md#save-states). `state_slots.cpp` keeps four files in `states/`: a header with place, time and a 288x162 picture,
@@ -1069,6 +1082,7 @@ retrace and waits for that one to be done.
 
 ## Shaders (0.7.0)
 
+1.0 has *HD Vivid* in place of *Retro Pixels*: contrast-adaptive sharpening (after AMD's CAS), a little local contrast, fuller colours and lighter middle tones, 13 texture reads a pixel (host `sf5`, `sf0`).
 `screen_filter.cpp`: one copy of the window and one draw, after the picture of a present is complete and before the port's menu goes over it. Off by default, and then nothing is copied.
 Lines and squares are those of 240 lines whatever the resolution; at 720 lines that is three pixels each. **Not measured**: the cost on the console.
 

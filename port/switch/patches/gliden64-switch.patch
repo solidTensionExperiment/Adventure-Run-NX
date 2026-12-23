@@ -584,7 +584,7 @@ index c41c6a4..638824e 100644
  	parallelShaderCompile = Utils::isExtensionSupported(*this, "GL_ARB_parallel_shader_compile") ||
  		Utils::isExtensionSupported(*this, "GL_KHR_parallel_shader_compile");
 diff --git a/src/GraphicsDrawer.cpp b/src/GraphicsDrawer.cpp
-index 9f7796f..524d8bc 100644
+index 9f7796f..656a1f3 100644
 --- a/src/GraphicsDrawer.cpp
 +++ b/src/GraphicsDrawer.cpp
 @@ -3,6 +3,7 @@
@@ -628,7 +628,7 @@ index 9f7796f..524d8bc 100644
  		gDP.colorImage.width > VI.width * 98 / 100;
  }
  
-@@ -185,6 +203,153 @@ void _adjustScissorX(f32 & _X0, f32 & _X1, float _scale)
+@@ -185,6 +203,154 @@ void _adjustScissorX(f32 & _X0, f32 & _X1, float _scale)
  	_X1 = (_X1 - halfX) * _scale + halfX;
  }
  
@@ -640,6 +640,7 @@ index 9f7796f..524d8bc 100644
 +// where the stock adjust uses the centre.
 +bool g_barHudAnchor = false;
 +bool g_barBattle = false;	// the race is a Beetle Battle
++bool g_barRace43 = false;	// a race or battle shown in 4:3
 +
 +// BAR_NX_PORT: called before each draw with what it is, so that the port can work on the finished 3D
 +// scene before the 2D layer goes over it (gliden64_glue.cpp).
@@ -782,7 +783,7 @@ index 9f7796f..524d8bc 100644
  inline
  s32 roundup(f32 _v, f32 _scale)
  {
-@@ -216,6 +381,7 @@ void GraphicsDrawer::updateScissor(FrameBuffer * _pBuffer) const
+@@ -216,6 +382,7 @@ void GraphicsDrawer::updateScissor(FrameBuffer * _pBuffer) const
  		SY1 *= 512.0f / SX1;
  	}
  
@@ -790,7 +791,7 @@ index 9f7796f..524d8bc 100644
  	if (_needAdjustCoordinate(wnd))
  		_adjustScissorX(SX0, SX1, wnd.getAdjustScale());
  
-@@ -859,6 +1025,12 @@ void GraphicsDrawer::drawTriangles()
+@@ -859,6 +1026,12 @@ void GraphicsDrawer::drawTriangles()
  		return;
  	}
  
@@ -803,7 +804,7 @@ index 9f7796f..524d8bc 100644
  	_prepareDrawTriangle(DrawingState::Triangle);
  	Context::DrawTriangleParameters triParams;
  	triParams.mode = drawmode::TRIANGLES;
-@@ -1119,6 +1291,9 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
+@@ -1119,6 +1292,9 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
  
  void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
  {
@@ -813,7 +814,7 @@ index 9f7796f..524d8bc 100644
  	m_texrectDrawer.draw();
  	m_statistics.fillRects++;
  
-@@ -1167,8 +1342,32 @@ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
+@@ -1167,12 +1343,47 @@ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
  	DisplayWindow & wnd = dwnd();
  	if (wnd.isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100) && (static_cast<u32>(_lrx - _ulx) < VI.width * 9 / 10)) {
  		const float scale = wnd.getAdjustScale();
@@ -848,7 +849,22 @@ index 9f7796f..524d8bc 100644
  			m_rect[i].x *= scale;
  			m_rect[i].x += offsetx;
  		}
-@@ -1190,6 +1389,20 @@ static
+ 	}
++	// BAR_NX_PORT: in 4:3 too the lines between the players reach the edges. Nothing else is moved there.
++	else if (g_barRace43 && s_barSplit && !wnd.isAdjustScreen()) {
++		const f32 width4 = static_cast<f32>(gDP.colorImage.width), left = f32(_ulx), right = f32(_lrx);
++		if (_lry - _uly <= 2 && right - left > width4 * 0.8f) {
++			m_rect[0].x = m_rect[2].x = 0.0f;
++			m_rect[1].x = m_rect[3].x = width4;
++		} else if (s_barQuarters && right - left < 5.0f && fabsf((left + right - width4) * 0.5f) < 4.0f && _lry - _uly > 160) {
++			m_rect[0].y = m_rect[1].y = 0.0f;
++			m_rect[2].y = m_rect[3].y = VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f;
++		}
++	}
+ 
+ 	Context::DrawRectParameters rectParams;
+ 	rectParams.mode = drawmode::TRIANGLE_STRIP;
+@@ -1190,6 +1401,20 @@ static
  bool texturedRectShadowMap(const GraphicsDrawer::TexturedRectParams &)
  {
  	FrameBuffer * pCurrentBuffer = frameBufferList().getCurrent();
@@ -869,7 +885,7 @@ index 9f7796f..524d8bc 100644
  	if (pCurrentBuffer != nullptr) {
  		if (gDP.textureImage.size == 2 && gDP.textureImage.address >= gDP.depthImageAddress &&
  			gDP.textureImage.address < (gDP.depthImageAddress + gDP.colorImage.width*gDP.colorImage.width * 6 / 4)) {
-@@ -1332,6 +1545,11 @@ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _pa
+@@ -1332,6 +1557,11 @@ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _pa
  
  void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
  {
@@ -881,7 +897,7 @@ index 9f7796f..524d8bc 100644
  	gSP.changed &= ~CHANGED_GEOMETRYMODE; // Don't update cull mode
  	m_drawingState = DrawingState::TexRect;
  	m_statistics.texRects++;
-@@ -1380,6 +1598,26 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+@@ -1380,6 +1610,26 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
  		&& (cache.current[0] != nullptr)
  		//		&& (cache.current[0] == nullptr || cache.current[0]->format == G_IM_FMT_RGBA || cache.current[0]->format == G_IM_FMT_CI)
  		&& !bUseFbTexture && !bUseHdTexture);
@@ -908,7 +924,7 @@ index 9f7796f..524d8bc 100644
  	const float Z = (gDP.otherMode.depthSource == G_ZS_PRIM) ? gDP.primDepth.z : 0.0f;
  	const float W = 1.0f;
  	const f32 ulx = _params.ulx;
-@@ -1508,7 +1746,8 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+@@ -1508,7 +1758,8 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
  		((gDP.colorImage.width > VI.width * 98 / 100) && (static_cast<u32>(_params.lrx - _params.ulx) < VI.width * 9 / 10))))
  	{
  		const float scale = wnd.getAdjustScale();

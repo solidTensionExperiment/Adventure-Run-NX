@@ -159,6 +159,27 @@ namespace {
         return out;
     }
 
+    // Three pointers to modules' tables are not in the N64's memory: the recompiled uvgfxstate, uvsprt, uvimtx and uvfont keep
+    // them at the address their section was linked for (all such accesses in RecompiledFuncs, 2026-12-23). In another scene a
+    // module can be elsewhere; with those of the scene before, a Beetle Battle loaded by a new process jumped into nothing.
+    // They are what uvLoadModule gave, which the game's table of files has too (decomp src/module.c, src/file_manager.c).
+    void restore_linked_pointers(uint8_t* rdram) {
+        const auto word = [rdram](uint32_t address) { return (uint32_t)MEM_W(0, at(address)); };
+        const uint32_t files = word(0x8002D9B4);        // gFormFiles: 12 bytes a kind (tag, count, entries); an entry is 16, its address at 4
+        uint32_t entries = 0;
+        for (uint32_t kind = 0; kind < 32 && entries == 0; kind++) {
+            if (word(files + kind * 12) == 0x55564D4F) entries = word(files + kind * 12 + 8);      // UVMO
+        }
+        constexpr struct { uint32_t address, tag; } kLinked[] = {
+            {0x86402560, 0x474D4752}, {0x86402568, 0x53544154}, {0x8510578C, 0x4342434B}};    // GMGR, STAT, CBCK
+        const uint32_t names = word(0x8002DA70), modules = word(0x8002DA78);    // gModuleNameTags, gModuleCount
+        for (const auto& linked : kLinked) {
+            uint32_t module = 0;
+            while (module < modules && word(names + module * 4) != linked.tag) module++;
+            MEM_W(0, at(linked.address)) = entries != 0 && module < modules ? (int32_t)word(entries + module * 16 + 4) : 0;
+        }
+    }
+
     // Nothing changes unless all of it can be used.
     const char* load(uint8_t* rdram, recomp_context* ctx, const std::vector<UltraThreadContext*>& threads, const std::vector<uint8_t>& data) {
         Reader in{data};
@@ -198,6 +219,7 @@ namespace {
 
         std::memcpy(rdram, memory, kMemory);
         std::memcpy(rdram + (kPortMemory & 0x1FFFFFFF), port_memory, kPortMemoryEnd - kPortMemory);
+        restore_linked_pointers(rdram);
         const auto restore = [](recomp_context& to, const recomp_context& from) {
             uint32_t* const odd = to.f_odd;     // into the context itself
             std::memcpy(&to, &from, sizeof(to));

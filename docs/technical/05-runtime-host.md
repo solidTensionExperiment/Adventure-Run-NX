@@ -176,6 +176,8 @@ it is in its code cannot be read from memory. It works because recompiled code k
 * **A module can move.** The audio manager is relocatable and its `OSThread` is in its own data. After a load that native thread is another address: `UltraThreadContext`
   has `self`, `moved` and the queue and message of the receive it now waits in, which `wait_for_resumed` and `do_recv` pick up when it wakes. `OSThread::context` is a native
   pointer inside RDRAM and is written again.
+* **Three pointers are elsewhere.** Some modules keep pointers at the address their section was linked for, above the N64's memory. They are read again from the
+  game's table of files after a load (`restore_linked_pointers`); without that a Beetle Battle loaded by a new process crashed.
 * **Not in it.** Controller Pak files, the renderer's caches (keyed by content), rumble. Timers: the game only sets one, at its start.
 * The format has the size of `recomp_context` and the indices of the section table in it. A changed `recomp.h`, section list or `SavedRuntime` needs a new `kFormat`.
 

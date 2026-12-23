@@ -24,7 +24,7 @@ namespace bar::nx {
 void save_gliden64_shaders();
 void log_gliden64_info(double rom_open_ms);
 void set_gliden64_aspect(int aspect);
-void set_gliden64_hud_anchor(bool on, bool battle);
+void set_gliden64_hud_anchor(bool on, bool battle, bool race43);
 void set_gliden64_blend(float t);
 void set_gliden64_resolution(int factor);
 void show_gliden64_again();
@@ -41,7 +41,7 @@ void gl_batch_measure_uploads();
 
 // g_barHudAnchor is in GraphicsDrawer.cpp (patch): while set, GLideN64 pins the race HUD to the side
 // edges in adjust mode instead of centring it.
-extern bool g_barHudAnchor, g_barBattle;
+extern bool g_barHudAnchor, g_barBattle, g_barRace43;
 // Textures.cpp (patch): the number of the display list being drawn.
 extern u32 g_barDisplayList;
 
@@ -82,9 +82,10 @@ void bar::nx::use_hd_textures(bool on, const std::string& path) {
 }
 
 // Called on the gfx thread before every UpdateScreen.
-void bar::nx::set_gliden64_hud_anchor(bool on, bool battle) {
+void bar::nx::set_gliden64_hud_anchor(bool on, bool battle, bool race43) {
     g_barHudAnchor = on;
     g_barBattle = battle;
+    g_barRace43 = race43;
 }
 
 // Called on the gfx thread (from the buffer swap), where the OpenGL context is current.

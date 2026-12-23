@@ -386,7 +386,8 @@ namespace {
             bar::nx::set_gliden64_hud_anchor(g_racing.load(std::memory_order_relaxed) != 0 && g_current_aspect == kAspectAdjust43 &&
                                              bar::nx::settings().hud_edges != 0 &&
                                              g_paused.load(std::memory_order_relaxed) == 0,
-                                             g_game_state.load(std::memory_order_relaxed) == 6);
+                                             g_game_state.load(std::memory_order_relaxed) == 6,
+                                             g_racing.load(std::memory_order_relaxed) != 0 && g_current_aspect == kAspect43);
             bar::nx::use_hd_textures(bar::nx::hd_textures_now(), hd_path());
             static bool menu = false;
             const bool menu_now = bar::nx::port_menu_open();
@@ -445,7 +446,11 @@ double bar::nx::last_draw_ms() {
 int bar::nx::wanted_gliden64_aspect() {
     const Settings& s = settings();
     const int menus = s.stretch != 0 ? kAspectStretch : kAspect43;
-    if (s.widescreen == 0 || resolution_now() == 0) {
+    // Changed in the port's menu, it takes effect when that closes: the picture behind the menu is the last one the paused
+    // game drew, for the other width.
+    static bool allowed = widescreen_now();
+    if (!port_menu_open()) allowed = widescreen_now();
+    if (!allowed || resolution_now() == 0) {
         return menus;
     }
     const bool wide = g_racing.load(std::memory_order_relaxed) != 0 || g_wide_scene.load(std::memory_order_relaxed) != 0;

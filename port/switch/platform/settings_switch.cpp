@@ -25,7 +25,7 @@ namespace {
     std::atomic<int> g_resolution{3};
     std::atomic<int> g_rumble[4]{{100}, {100}, {100}, {100}};
     std::atomic<int> g_rumble_on[4]{{100}, {100}, {100}, {100}};     // the last one above 0, for X in the game
-    std::atomic<bool> g_antialias{true}, g_hd_textures{true};
+    std::atomic<bool> g_antialias{true}, g_hd_textures{true}, g_widescreen{true};
     std::atomic<int> g_shader{0};
     std::atomic<bool> g_unsaved{false};
 
@@ -42,7 +42,7 @@ namespace {
          "Rendering resolution, also Options > Resolution in the game: 1 = Low, N64 320x240 (fastest), 2 = Medium, 640x480,"
          " 3 = High, 960x720, 4 = Very High, 1280x960; only here: 0 = the screen's"},
         {"widescreen", &bar::nx::Settings::widescreen, 0, 1,
-         "1 = races in 16:9 (the menus stay as below), 0 = races like the menus"},
+         "1 = races, battles, intro and demo in 16:9 (the menus stay as below), 0 = everything in the original 4:3; also in the port's menu"},
         {"hud_edges", &bar::nx::Settings::hud_edges, 0, 1,
          "16:9 races: 1 = the HUD at the screen edges, 0 = the HUD in the middle 4:3"},
         {"stretch", &bar::nx::Settings::stretch, 0, 1, "Menus: 0 = original 4:3 picture, 1 = stretched to fill the screen"},
@@ -63,7 +63,7 @@ namespace {
          "1 = use the HD textures in hd_textures.bin when it is there; also in the port's menu"},
         {"shader", &bar::nx::Settings::shader, 0, bar::nx::kScreenFilters - 1,
          "The picture as on an old television: 0 = off, 1 = Scanlines, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
-         " 5 = Retro Pixels; also in the port's menu"},
+         " 5 = HD Vivid; also in the port's menu"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
          "How far away trees, fences and hills appear, in percent: 100 = as on the N64; more costs speed"},
     };
@@ -190,6 +190,7 @@ void bar::nx::load_settings() {
     }
     g_antialias.store(g_settings.antialias != 0, std::memory_order_relaxed);
     g_hd_textures.store(g_settings.hd_textures != 0, std::memory_order_relaxed);
+    g_widescreen.store(g_settings.widescreen != 0, std::memory_order_relaxed);
     g_shader.store(g_settings.shader, std::memory_order_relaxed);
     write_file();
     std::printf("[bar-nx] settings: resolution=%d widescreen=%d hud_edges=%d stretch=%d cpu_boost=%d bilinear=%d"
@@ -231,6 +232,15 @@ void bar::nx::set_hd_textures(bool on) {
     g_unsaved.store(true);
 }
 
+bool bar::nx::widescreen_now() {
+    return g_widescreen.load(std::memory_order_relaxed);
+}
+
+void bar::nx::set_widescreen(bool on) {
+    g_widescreen.store(on, std::memory_order_relaxed);
+    g_unsaved.store(true);
+}
+
 int bar::nx::screen_filter_now() {
     return g_shader.load(std::memory_order_relaxed);
 }
@@ -251,10 +261,11 @@ void bar::nx::settings_poll() {
         g_settings.antialias = antialias_now() ? 1 : 0;
         g_settings.hd_textures = hd_textures_now() ? 1 : 0;
         g_settings.shader = screen_filter_now();
+        g_settings.widescreen = widescreen_now() ? 1 : 0;
         write_file();
-        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d saved\n", g_settings.resolution,
+        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d widescreen=%d saved\n", g_settings.resolution,
                     g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.antialias,
-                    g_settings.hd_textures, g_settings.shader);
+                    g_settings.hd_textures, g_settings.shader, g_settings.widescreen);
     }
 }
 

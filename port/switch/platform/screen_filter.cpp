@@ -1,8 +1,9 @@
-// platform/screen_filter.cpp - "Shaders" in the port's menu: the finished picture as an old television shows it.
+// platform/screen_filter.cpp - "Shaders" in the port's menu: the finished picture as an old television shows it, or
+// clearer than it is (HD Vivid).
 //
 // One copy of the window and one draw over it, just before the port's menu goes on top and the picture is presented.
 // Off by default, and then it costs nothing. The N64's picture has 240 lines whatever the rendering resolution, so
-// the lines and pixels here are those of a 320x240 picture filling the screen's height.
+// the lines here are those of a 320x240 picture filling the screen's height.
 #include <cstdio>
 
 #include "DisplayWindow.h"
@@ -10,7 +11,7 @@
 #include "scene_pass.h"
 
 namespace {
-    // uKind: 1 Scanlines, 2 CRT TV, 3 Curved CRT, 4 Composite Video, 5 Retro Pixels.
+    // uKind: 1 Scanlines, 2 CRT TV, 3 Curved CRT, 4 Composite Video, 5 HD Vivid.
     const char* const kFragment = R"(#version 330 core
 uniform sampler2D uPicture;     // linear, clamped
 uniform vec2 uSize;
@@ -45,6 +46,28 @@ vec3 tube(vec2 uv, vec2 pixel) {
     return c * 1.32;
 }
 
+// For a modern screen instead of an old one: sharper edges, more depth in the middle tones, fuller colours.
+vec3 vivid(vec2 uv) {
+    vec2 px = 1.0 / uSize;
+    vec3 c = at(uv), n = at(uv + vec2(0.0, px.y)), s = at(uv - vec2(0.0, px.y)), e = at(uv + vec2(px.x, 0.0)), w = at(uv - vec2(px.x, 0.0));
+    // Sharpened by as much as the neighbours leave room for, so that letters get no bright rims (after AMD's CAS).
+    vec3 low = min(c, min(min(n, s), min(e, w))), high = max(c, max(max(n, s), max(e, w)));
+    vec3 k = -0.19 * sqrt(clamp(min(low, 1.0 - high) / max(high, 0.001), 0.0, 1.0));
+    vec3 sharp = clamp((c + (n + s + e + w) * k) / (1.0 + 4.0 * k), 0.0, 1.0);
+    // The difference to the wider surroundings, a little stronger where it is neither dark nor bright.
+    const vec3 kLuma = vec3(0.299, 0.587, 0.114);
+    vec2 r = px * 9.0;
+    vec3 round = (at(uv + vec2(r.x, 0.0)) + at(uv - vec2(r.x, 0.0)) + at(uv + vec2(0.0, r.y)) + at(uv - vec2(0.0, r.y)) +
+                  at(uv + r * 0.7) + at(uv - r * 0.7) + at(uv + r * vec2(0.7, -0.7)) + at(uv + r * vec2(-0.7, 0.7))) * 0.125;
+    float y = dot(sharp, kLuma), middle = 4.0 * y * (1.0 - y);
+    sharp += clamp(y - dot(round, kLuma), -0.15, 0.15) * 0.35 * middle;
+    // Pale colours gain the most, strong ones nearly nothing.
+    float strength = max(sharp.r, max(sharp.g, sharp.b)) - min(sharp.r, min(sharp.g, sharp.b));
+    sharp = mix(vec3(dot(sharp, kLuma)), sharp, 1.0 + 0.35 * (1.0 - clamp(strength, 0.0, 1.0)));
+    sharp = pow(clamp(sharp, 0.0, 1.0), vec3(0.90));
+    return mix(sharp, sharp * sharp * (3.0 - 2.0 * sharp), 0.35);
+}
+
 void main() {
     vec2 uv = gl_FragCoord.xy / uSize;
     vec3 c;
@@ -76,13 +99,7 @@ void main() {
         c = vec3(y + 0.956 * colour.x + 0.621 * colour.y, y - 0.272 * colour.x - 0.647 * colour.y, y - 1.106 * colour.x + 1.703 * colour.y);
         c = lines(c, uv.y, 0.16) * 1.03;
     } else {
-        // The middle of each of the N64's pixels, square and with a thin darker edge.
-        float size = uSize.y / kLines;
-        vec2 cell = floor(gl_FragCoord.xy / size), inside = fract(gl_FragCoord.xy / size);
-        vec2 middle = (cell + 0.5) * size / uSize, quarter = 0.25 * size / uSize;
-        c = (at(middle + quarter) + at(middle - quarter) + at(middle + vec2(quarter.x, -quarter.y)) + at(middle + vec2(-quarter.x, quarter.y))) * 0.25;
-        c = floor(c * 31.0 + 0.5) / 31.0;       // the 32 steps of its framebuffer
-        if (min(inside.x, inside.y) * size < 0.99) c *= 0.86;
+        c = vivid(uv);
     }
     fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
@@ -95,7 +112,7 @@ void main() {
 }
 
 const char* bar::nx::screen_filter_name(int filter) {
-    static const char* const kNames[kScreenFilters] = {"Off", "Scanlines", "CRT TV", "Curved CRT", "Composite Video", "Retro Pixels"};
+    static const char* const kNames[kScreenFilters] = {"Off", "Scanlines", "CRT TV", "Curved CRT", "Composite Video", "HD Vivid"};
     return kNames[filter >= 0 && filter < kScreenFilters ? filter : 0];
 }
 
