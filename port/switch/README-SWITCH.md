@@ -1,0 +1,227 @@
+# Adventure Run NX
+
+*An unofficial port of the Beetle Adventure Racing!, for a modded Nintendo Switch.*
+
+The PC port's recompiled game and runtime, running as a homebrew `.nro` on a Switch with
+Atmosphère, drawn by GLideN64 on OpenGL (Mesa/nouveau) instead of RT64.
+
+**Status (2026-12-22): 0.5.3 played on a console through several races and menus without a freeze.**
+0.5.4 added the Resolution option, the right-stick camera and the 16:9 intro and demo, and closed the thin
+bluish lines on the road. 0.5.5 adds vibration, anti-aliasing, new buttons and the start-up screens in the
+game's own font. 0.5.6 vibrates when the car lands on its wheels, loads behind the notice, switches the
+vibration with X and removes a line of dots from the VW logo and some track titles. 0.5.7 shows the track in 16:9
+before and after a race too, adds the resolution *Very High* (4x) and a complete set of HD textures, sends fewer
+draws to the driver and closes a crash after a very long stall; on a console it ran much smoother, with rare hitches.
+0.5.8 has cleaner letters and car logos, a notice that does not blink, a longer view, no Rumble Pak page, and keeps the HD
+textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of its own (− and +), lets the right stick be used as
+buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
+all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
+port's menu; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+
+## What you need
+
+* A Switch running Atmosphère with the homebrew menu (hbmenu).
+* Your own dump of the **USA** cartridge as `.z64`, `.n64` or `.v64`. Other regions and revisions are
+  rejected: the game code is recompiled from that exact ROM (XXH3-64 `0x56cfec69d7951f9f`).
+
+## Install
+
+1. Copy the folder `dist/switch/BeetleAdventureRacing/` to the SD card's `switch/` folder, so that
+   the card holds `sdmc:/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro`.
+2. Copy your ROM into the same folder. Any file name works.
+3. Start hbmenu **through a game, holding R while you launch it** (title takeover). Started from the
+   Album, homebrew gets far less memory; that has not been tried, and `bar.log` says when it happens.
+4. Pick *Adventure Run NX*. A notice comes first (an unofficial port, no game data
+   included); press A to continue. The game loads behind it: the shaders saved so far are compiled, about
+   14 s with the pre-made shader file (71 shaders), every start. Press A earlier and *Loading* with a yellow
+   bar shows the rest; otherwise the notice stays until you press A.
+
+The first start checks the ROM and keeps a byteswapped copy as `bar.n64.us.z64`; after that your
+original file can be deleted. The first races stutter while GLideN64 compiles its shaders; they are
+saved to `shaders/` and loaded at the next start.
+
+A list of the shaders the game uses is made ahead of time (`dist/switch/BeetleAdventureRacing/shaders/`
+holds it when the release is built that way): copy that `shaders/` folder together with the `.nro`, and
+the stutter at the first races goes away. The game then takes a little longer to start, because it
+compiles all of them first. Without it, the game builds the list itself as you play.
+
+## Controls
+
+In a race, with the **Standard** pattern:
+
+| Button | |
+|---|---|
+| ZR / ZL | gas / brake |
+| Y / B | shift up / shift down |
+| Left stick | steer |
+| X | camera |
+| A | hand brake |
+| L or R | horn |
+| Right stick | looks to the sides, up to 90 degrees, and a little up and down; the view goes back behind the car as soon as the stick is released |
+| Right stick pressed (R3) | mirror |
+| − | abort |
+| + | pause |
+
+In the menus A selects, B goes back, and the left stick or the D-pad moves.
+
+**− and + held for 1 s** pause the game, wherever it is, and open the port's menu: the strength of the vibration for each
+connected player, anti-aliasing, the HD textures, and *Close Game*. Up and down choose, left and right change, B goes back
+to the game.
+
+**Nintendo's N64 controller** for the Switch is recognised and has the original game's controls and patterns (A gas, B brake, Z and R
+the gears, the C buttons for the rest). *Options > Controller* shows its picture, and its controls are changed there like
+the others'; they are kept apart from those of the other controllers. It has no −: **Z or ZR and Start held for 1 s** open
+the menu.
+
+**Beetle Battle** has buttons of its own, which no pattern changes. The page before it shows them; with N64 controllers only, it is the game's:
+
+| | Switch controllers | N64 controller |
+|---|---|---|
+| Gas / brake | ZR / ZL | A / B |
+| Reverse (together with gas) | Y | Z |
+| Weapon | B | R |
+| Hand brake | A | C down |
+| Horn | L or R | C right |
+
+*Options > Setup Controller*: left and right choose the player, among those who have a controller. Each of the four has a pattern and a *Custom*
+list; those of players 3 and 4 are kept in `settings.ini`.
+
+*Options > Controller* has three patterns, and the screen shows what each button does:
+
+* **Standard**, as above.
+* **Wheel**: the same buttons, and tilting the controller left or right steers. The left stick still
+  steers too. It works with the Joy-Cons on the console, a pair of Joy-Cons and a Pro Controller, but
+  not with a single Joy-Con held sideways or a controller without motion sensors.
+  25 degrees are full lock; `wheel_angle` in `settings.ini` changes that.
+* **Custom**: press A on it to open the list, pick an action, press A and then the button you want
+  (the action that had it takes the old one). R3 can be chosen like any other button, and so can the right stick
+  pushed up, down, left or right; the camera no longer follows a direction that has an action. The horn starts on
+  *L / R*, both buttons; giving L or R to another action leaves the horn the other one. Then go up past *Gas* to **Accept** and press A; left or
+  right there offers **Reset**.
+
+The game's Trigger pattern is gone. A save that used it goes to Standard, and a Custom list nobody had
+changed starts from the new Standard.
+
+*Options > Resolution*, in the menus and in the pause menu, is **Low** (320x240, fastest), **Medium**
+(640x480), **High** (960x720) or **Very High** (1280x960). It changes at once and is kept in `settings.ini`.
+
+The controllers vibrate where the N64 game drives a Rumble Pak: crashes, jumps, rough ground, and also
+when the car lands on its wheels. The port's menu sets the strength for each player; **X** in *Options > Controller* (C up on
+the N64 controller) switches it on or off, and the screen shows which it is.
+
+Handheld mode and the first controller both drive player 1. Controllers 2 to 4 are players 2 to 4.
+HOME → *Close* also quits cleanly. Quitting returns to the HOME menu, not to hbmenu.
+
+## Settings
+
+`settings.ini` in the game folder is written at every start with all keys and their meaning.
+Changes to the file apply at the next start.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `resolution` | `3` | the same as *Options > Resolution*: rendering resolution in multiples of the N64's 320x240: `3` = 960x720 (the 720p screen's height), `2` = 640x480, `1` = native (fastest), `4` = 1280x960 (*Very High*); `0` = the screen's resolution |
+| `widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = races like the menus |
+| `hud_edges` | `1` | in 16:9 races, the HUD at the screen's side edges; `0` = the HUD in the middle 4:3 |
+| `stretch` | `0` | `1` stretches the menus (and races with `widescreen=0`) to fill the screen |
+| `cpu_boost` | `1` | runs the CPU at 1785 MHz while the game is in focus (restored in the HOME menu and on exit) |
+| `bilinear` | `1` | `0` uses the N64's own 3-point filtering |
+| `swap_ab` | `0` | `1` swaps A and B |
+| `wheel_angle` | `25` | Wheel pattern: degrees of tilt for full steering lock, 10 to 80; smaller is more sensitive |
+| `wheel_invert` | `0` | Wheel pattern: `1` steers the other way |
+| `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the port's menu too |
+| `antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; in the port's menu too |
+| `hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); in the port's menu too |
+| `controls.switch.1`, `controls.n64.1` ... | | written by the game: the pattern and the Custom map of a player who has used both kinds of controller |
+| `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |
+
+`resolution_factor` from older builds is no longer read: the file is rewritten with `resolution=3`.
+A file written before 0.5.0 also has its `widescreen=0` (the old default) replaced by `1` once; the
+`settings_version` line at the top records that. In the same way a file from 0.5.3 has its
+`wheel_angle=40` replaced by `25` once, and `rumble` and `vibration` of 0.5.8 become the four `rumble_` keys. If races run slowly, try Medium.
+
+Any GLideN64 option can be set over the port's value with a line `gliden64.<Option>=<number>`, for
+example `gliden64.EnableLOD=0`; the names are GLideN64's (its `Video-GLideN64` section). The port
+already turns off `EnableCopyColorToRDRAM` and sets `BufferSwapMode=1` (`PORT-NOTES.md`,
+*Rendering at 3x*); a line can turn them back. Leave `EnableFragmentDepthWrite` on: Mount Mayhem's
+fog needs it.
+
+## HD textures
+
+`hd_textures.bin` (about 114 MB) in the game folder replaces the game's textures with 4x ones: tracks, cars, skies, menus,
+letters and HUD. One made for an older version works, but without 0.6.0's Battle page. It is made from your own ROM on a PC and must not be shared; `dist/` never contains it in a
+release. To make it you need Python 3 with numpy and Pillow, a GPU with Vulkan,
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) (`realesrgan-ncnn-vulkan`), and WSL or Linux for the
+first step:
+
+1. Write the ROM's textures, the Battle page and two digits to a folder with the host test: `hosttest/README.md`, last section.
+2. `python scripts/make-hd-textures.py <rom.z64> <that folder> <realesrgan folder> <work folder> hd_textures.bin`
+3. Copy `hd_textures.bin` into the game folder. `bar.log` says how many textures it has (`HD textures:`).
+
+It takes about 120 MB of memory: start the game from a title (hold R while opening a game), not from the album.
+`hd_textures=0` or removing the file brings the original textures back. The `hires_texture/` folder and `cache/` of
+0.5.0 to 0.5.6 are no longer read and can be deleted.
+
+## Files in `sdmc:/switch/BeetleAdventureRacing/`
+
+| File | |
+|---|---|
+| `BeetleAdventureRacing.nro` | the program |
+| your ROM, `bar.n64.us.z64` | the ROM and the port's validated copy |
+| `mempak_p0.pak` | the save: BAR saves only to a Controller Pak. Same format as the PC port's file, so saves can be copied either way |
+| `settings.ini` | the settings above |
+| `shaders/` | the list of GLideN64 shaders seen so far, compiled again at each start |
+| `hd_textures.bin` | the optional HD textures |
+| `bar.log`, `bar.prev.log` | this run's log and the previous run's |
+
+## When something goes wrong
+
+Copy `bar.log` **and** `bar.prev.log` off the card: after a crash the next start moves the crashed
+run's log to `bar.prev.log`. A crash writes the registers and a backtrace there as offsets into the
+`.elf`, which resolve with
+
+```sh
+aarch64-none-elf-addr2line -f -C -e build/switch/BeetleAdventureRacing.elf <offset>
+```
+
+To read the log live on a PC instead, start the port with `nxlink -s BeetleAdventureRacing.nro`
+(hbmenu's netloader, Y in hbmenu).
+
+If the game runs slowly, the `perf:` lines `bar.log` gets every 5 s say why: *frames/s drawn* is
+the game's frame rate, *draw* is how long GLideN64 took for one frame on the graphics thread,
+*present* how long showing it took (including the wait for the screen), and *gfx thread N% drawing,
+M% presenting* how busy that thread was. Near 100% in total means the graphics side is the limit;
+try `resolution=2`. Please send `bar.log` with any report: it is what tells the console's speed.
+
+If the picture ever disappears while the game goes on, delete `shaders/` once and say so in the
+report, with both logs, and say how long you waited. `bar.log` gets a `picture: N% of the middle row
+lit` line whenever the picture turns black or comes back, which tells a black picture from a missing
+one.
+
+## Building
+
+Needs devkitPro with `switch-dev`, `switch-sdl2`, `switch-mesa` (with `switch-libdrm_nouveau`),
+`cmake` and `ninja` in its MSYS2, git, and `RecompiledFuncs/` generated exactly as for the PC build
+(`BUILDING.md`: N64Recomp, then `scripts/fix-recompiled.sh`). The scripts fetch GLideN64 at the
+pinned revision into `lib/GLideN64/` and apply `port/switch/patches/gliden64-switch.patch`.
+
+Windows (from the repository root):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-switch.ps1
+```
+
+Linux, WSL or devkitPro's MSYS2 shell: `scripts/build-switch.sh`.
+
+The result is `dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro`; keep
+`build/switch/BeetleAdventureRacing.elf` from the same build to resolve crash offsets. Never put the
+ROM or anything extracted from it into the repository or a release.
+
+## Known limitations
+
+* The first race after an update can stutter a little while new shaders are compiled.
+* Every start compiles the saved shaders again, about 190 ms each on the console (14 s for the
+  pre-made file); the driver does not keep compiled shaders between starts.
+* Split screen in 16:9 was looked at with 2 players in the host test, not with 3 or 4. Beetle Battle stays 4:3. While the
+  game is paused the HUD returns to the middle 4:3.
+* The PC port's settings UI is not part of this build: what the port's menu does not have is in `settings.ini`.
+* Applet mode (launching from the Album) is untested.

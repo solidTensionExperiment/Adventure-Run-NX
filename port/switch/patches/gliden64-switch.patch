@@ -1,0 +1,1179 @@
+diff --git a/src/Combiner.cpp b/src/Combiner.cpp
+index c785837..e6a8023 100644
+--- a/src/Combiner.cpp
++++ b/src/Combiner.cpp
+@@ -4,6 +4,7 @@
+ #include <stdio.h>
+ #include <osal_files.h>
+ 
++#include "DisplayLoadProgress.h"
+ #include "Combiner.h"
+ #include "DebugDump.h"
+ #include "gDP.h"
+@@ -100,6 +101,9 @@ void CombinerInfo::init()
+ 	m_pendingCombiners.clear();
+ 
+ 	m_shadersLoaded = 0;
++#ifdef BAR_NX_PORT
++	displayLoadProgress(L"LOAD 0.0%%"); // the first start, with nothing stored, has no progress of its own
++#endif
+ 	if (config.generalEmulation.enableShadersStorage != 0 && !_loadShadersStorage()) {
+ 		for (auto cur = m_combiners.begin(); cur != m_combiners.end(); ++cur)
+ 			delete cur->second;
+@@ -413,6 +417,15 @@ void CombinerInfo::setPolygonMode(DrawingState _drawingState)
+ 	}
+ }
+ 
++bool CombinerInfo::saveShadersStorageIfChanged()
++{
++	if (config.generalEmulation.enableShadersStorage == 0 || m_shadersLoaded >= m_combiners.size())
++		return false;
++	gfxContext.saveShadersStorage(m_combiners);
++	m_shadersLoaded = static_cast<u32>(m_combiners.size());
++	return true;
++}
++
+ void CombinerInfo::_saveShadersStorage() const
+ {
+ 	if (m_shadersLoaded >= m_combiners.size())
+diff --git a/src/Combiner.h b/src/Combiner.h
+index bc69b8e..9505a98 100644
+--- a/src/Combiner.h
++++ b/src/Combiner.h
+@@ -160,6 +160,14 @@ private:
+ 	CombinerInfo(const CombinerInfo &) = delete;
+ 
+ 	void _saveShadersStorage() const;
++public:
++	// Switch port: saves the shaders storage when combiners were compiled since the last save or
++	// load. GLideN64 otherwise saves it only at shutdown, which a console app closed from the HOME
++	// menu never reaches. (From DK64Recomp-NX, GPL-3.0.)
++	// Returns true when it saved.
++	bool saveShadersStorageIfChanged();
++	size_t combinerCount() const { return m_combiners.size(); }
++private:
+ 	bool _loadShadersStorage();
+ 
+ 	bool m_bChanged;
+diff --git a/src/DisplayLoadProgress.cpp b/src/DisplayLoadProgress.cpp
+index 647ca32..7fde301 100644
+--- a/src/DisplayLoadProgress.cpp
++++ b/src/DisplayLoadProgress.cpp
+@@ -8,6 +8,9 @@
+ #include "FrameBuffer.h"
+ #include "DisplayWindow.h"
+ #include "DisplayLoadProgress.h"
++#ifdef BAR_NX_PORT
++namespace bar { namespace nx { void draw_loading(float percent); } }
++#endif
+ 
+ void displayLoadProgress(const wchar_t *format, ...)
+ {
+@@ -38,10 +41,24 @@ void displayLoadProgress(const wchar_t *format, ...)
+ 	if (pBuffer != nullptr)
+ 		gfxContext.bindFramebuffer(graphics::bufferTarget::DRAW_FRAMEBUFFER, graphics::ObjectHandle::defaultFramebuffer);
+ 
++#ifdef BAR_NX_PORT
++	// Switch port: "Loading" over a progress bar (port/switch/platform/loading_screen.cpp). The
++	// percentage is the last word of the message ("LOAD COMBINER SHADERS 42.0%"); the other messages,
++	// of a save and the empty one at the end, show nothing.
++	if (strncmp(buf, "LOAD", 4) == 0) {
++		const char * word = strrchr(buf, ' ');
++		bar::nx::draw_loading(word != nullptr ? strtof(word + 1, nullptr) : 0.0f);
++		dwnd().swapBuffers();
++	}
++	if (pBuffer != nullptr)
++		gfxContext.bindFramebuffer(graphics::bufferTarget::DRAW_FRAMEBUFFER, pBuffer->m_FBO);
++	return;
++#else
+ 	GraphicsDrawer & drawer = dwnd().getDrawer();
+ 	drawer.clearColorBuffer(nullptr);
+ 	if (strlen(buf) > 0)
+ 		drawer.drawText(buf, -0.9f, 0);
++#endif
+ 	dwnd().swapBuffers();
+ 
+ 	if (pBuffer != nullptr)
+diff --git a/src/DisplayWindow.cpp b/src/DisplayWindow.cpp
+index 59725f6..823a04f 100644
+--- a/src/DisplayWindow.cpp
++++ b/src/DisplayWindow.cpp
+@@ -1,4 +1,5 @@
+ #include <assert.h>
++#include <algorithm>
+ #include <cstdlib>
+ #include "Config.h"
+ #include "RSP.h"
+@@ -134,6 +135,40 @@ bool DisplayWindow::resizeWindow()
+ 	return true;
+ }
+ 
++void DisplayWindow::setAspectNow(u32 _aspect)
++{
++	if (config.frameBufferEmulation.aspect == _aspect)
++		return;
++	config.frameBufferEmulation.aspect = _aspect;
++	// gSPClipVertex reads the adjust scale whether or not the adjust mode is on.
++	m_adjustScale = 1.0f;
++	_setBufferSize();
++	updateScale();
++	frameBufferList().updatePresentGeometry();
++}
++
++void DisplayWindow::setAdjustBlend(f32 _t)
++{
++	if (m_screenWidth * 3 / 4 <= m_screenHeight)
++		return;
++	if (_t <= 0.0f) {
++		setAspectNow(Config::a43);
++		return;
++	}
++	if (_t > 1.0f)
++		_t = 1.0f;
++	config.frameBufferEmulation.aspect = Config::aAdjust43;
++	const f32 width43 = m_screenHeight * 4.0f / 3.0f;
++	// Even, so the present's centring offset stays a whole pixel on both sides.
++	const u32 width = (static_cast<u32>(width43 + (m_screenWidth - width43) * _t) + 1) & ~1u;
++	m_width = std::min(width, m_screenWidth);
++	m_height = m_screenHeight;
++	m_adjustScale = width43 / static_cast<f32>(m_width);
++	m_bAdjustScreen = true;
++	updateScale();
++	frameBufferList().updatePresentGeometry();
++}
++
+ void DisplayWindow::updateScale()
+ {
+ 	if (VI.width == 0 || VI.height == 0)
+diff --git a/src/DisplayWindow.h b/src/DisplayWindow.h
+index a1cf83d..ebd2c2b 100644
+--- a/src/DisplayWindow.h
++++ b/src/DisplayWindow.h
+@@ -26,6 +26,13 @@ public:
+ 	u32 maxAnisotropy() const;
+ 
+ 	void updateScale();
++	// Switch port: changes the aspect mode between two frames without rebuilding anything (resizeWindow
++	// destroys every framebuffer, texture and compiled combiner). Only valid with
++	// UseNativeResolutionFactor > 0, where no buffer's size depends on the window's.
++	void setAspectNow(u32 _aspect);
++	// Switch port: adjust mode with the picture _t of the way from 4:3 (0) to the full width (1), for
++	// an animated change between the two. 0 is plain 4:3 (setAspectNow(a43)).
++	void setAdjustBlend(f32 _t);
+ 	f32 getScaleX() const { return m_scaleX; }
+ 	f32 getScaleY() const { return m_scaleY; }
+ 	f32 getAdjustScale() const { return m_adjustScale; }
+diff --git a/src/FrameBuffer.cpp b/src/FrameBuffer.cpp
+index 9d6ba51..2afcc05 100644
+--- a/src/FrameBuffer.cpp
++++ b/src/FrameBuffer.cpp
+@@ -656,6 +656,13 @@ void FrameBufferList::destroy() {
+ 	m_overscan.destroy();
+ }
+ 
++void FrameBufferList::setScaleChanged()
++{
++	for (auto & buffer : m_list)
++		buffer.m_pDepthBuffer = nullptr;
++	depthBufferList().destroy();
++}
++
+ void FrameBufferList::setBufferChanged(f32 _maxY)
+ {
+ 	gDP.colorImage.changed = TRUE;
+@@ -901,6 +908,10 @@ void FrameBufferList::saveBuffer(u32 _address, u16 _format, u16 _size, u16 _widt
+ 		RDRAMtoColorBuffer::get().copyFromRDRAM(m_pCurrent);
+ 		if (_cfb)
+ 			m_pCurrent->copyRdram();
++		// Switch port: the scissor and viewport in OpenGL still have the scale of the buffer before
++		// (setScaleChanged), and a game that sets the same ones again does not mark them as changed.
++		gSP.changed |= CHANGED_VIEWPORT;
++		gDP.changed |= CHANGED_SCISSOR;
+ 	}
+ 
+ 	if (_address == gDP.depthImageAddress)
+@@ -1015,6 +1026,19 @@ void FrameBufferList::attachDepthBuffer()
+ 
+ 	if (pCurrent->m_FBO.isNotNull() && pDepthBuffer != nullptr) {
+ 		pDepthBuffer->initDepthImageTexture(pCurrent);
++		// Switch port: a depth buffer made between a change of nativeResFactor and the first colour
++		// buffer with the new scale has the old one, and OpenGL draws only where both exist.
++		if (Context::DepthFramebufferTextures && pDepthBuffer->m_pDepthBufferTexture != nullptr &&
++			static_cast<f32>(pDepthBuffer->m_pDepthBufferTexture->width) !=
++				static_cast<f32>(pDepthBuffer->m_pDepthBufferTexture->clampWidth) * pCurrent->m_scale &&
++			config.frameBufferEmulation.nativeResFactor != 0) {
++			textureCache().removeFrameBufferTexture(pDepthBuffer->m_pDepthBufferTexture);
++			textureCache().removeFrameBufferTexture(pDepthBuffer->m_pResolveDepthBufferTexture);
++			textureCache().removeFrameBufferTexture(pDepthBuffer->m_pDepthBufferCopyTexture);
++			pDepthBuffer->m_pDepthBufferTexture = nullptr;
++			pDepthBuffer->m_pResolveDepthBufferTexture = nullptr;
++			pDepthBuffer->m_pDepthBufferCopyTexture = nullptr;
++		}
+ 		pDepthBuffer->initDepthBufferTexture(pCurrent);
+ 
+ 		bool goodDepthBufferTexture = false;
+@@ -1330,7 +1354,11 @@ void FrameBufferList::OverscanBuffer::init()
+ 	m_enabled = config.frameBufferEmulation.enableOverscan != 0;
+ 	if (m_enabled)
+ 		m_FBO = gfxContext.createFramebuffer();
++	updateGeometry();
++}
+ 
++void FrameBufferList::OverscanBuffer::updateGeometry()
++{
+ 	DisplayWindow & wnd = dwnd();
+ 	m_hOffset = (wnd.getScreenWidth() - wnd.getWidth()) / 2;
+ 	m_vOffset = (wnd.getScreenHeight() - wnd.getHeight()) / 2;
+diff --git a/src/FrameBuffer.h b/src/FrameBuffer.h
+index 6e06dae..b0b098c 100644
+--- a/src/FrameBuffer.h
++++ b/src/FrameBuffer.h
+@@ -132,6 +132,12 @@ public:
+ 	void setCurrent(FrameBuffer * _pCurrent) { m_pCurrent = _pCurrent; }
+ 	void updateCurrentBufferEndAddress();
+ 	void renderBuffer();
++	// Switch port: re-reads the window's drawing area after DisplayWindow::setAspectNow.
++	void updatePresentGeometry() { m_overscan.updateGeometry(); }
++	// Switch port: after nativeResFactor has changed between two frames. saveBuffer gives each colour
++	// buffer its new size when it is next drawn into, and until then it is still shown; a depth buffer
++	// is only checked for its width in N64 pixels, so those are dropped here.
++	void setScaleChanged();
+ 	void setBufferChanged(f32 _maxY);
+ 	void clearBuffersChanged();
+ 	void setCurrentDrawBuffer() const;
+@@ -159,6 +165,7 @@ private:
+ 	public:
+ 		void init();
+ 		void destroy();
++		void updateGeometry();
+ 
+ 		void setInputBuffer(const FrameBuffer *  _pBuffer);
+ 		void activate();
+diff --git a/src/Graphics/OpenGLContext/GLFunctions.cpp b/src/Graphics/OpenGLContext/GLFunctions.cpp
+index aa10fc2..4e683bf 100644
+--- a/src/Graphics/OpenGLContext/GLFunctions.cpp
++++ b/src/Graphics/OpenGLContext/GLFunctions.cpp
+@@ -215,6 +215,10 @@ PFNGLCOPYTEXIMAGE2DPROC ptrCopyTexImage2D;
+ PFNGLEGLIMAGETARGETTEXTURE2DOESPROC ptrEGLImageTargetTexture2DOES;
+ PFNGLEGLIMAGETARGETRENDERBUFFERSTORAGEOESPROC ptrEGLImageTargetRenderbufferStorageOES;
+ 
++#ifdef BAR_NX_PORT
++void barHookGLFunctions(); // port/switch/platform/gl_batch.cpp
++#endif
++
+ void initGLFunctions()
+ {
+ #ifdef VC
+@@ -409,4 +413,7 @@ void initGLFunctions()
+ 
+ 	GL_GET_PROC_ADR(PFNGLBLENDFUNCSEPARATEPROC, BlendFuncSeparate);
+ 
++#ifdef BAR_NX_PORT
++	barHookGLFunctions();
++#endif
+ }
+diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
+index 23e4270..938de86 100644
+--- a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
++++ b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramBuilderAccurate.cpp
+@@ -283,6 +283,11 @@ public:
+ 			"	in lowp vec2 vClampEn, in lowp vec2 vMirrorEn );	\n"
+ 			"void textureEngine0(in highp vec2 texCoord, out highp vec2 tcData[5]); \n"
+ 			"void textureEngine1(in highp vec2 texCoord, out highp vec2 tcData[5]); \n"
++#ifdef BAR_NX_PORT
++			// HD textures have mipmaps and go through the sampler: x and y are 1 when tile 0 and tile 1 are such.
++			"uniform lowp ivec2 uBarHd;	\n"
++			"lowp vec4 barHd(in sampler2D tex, in highp vec2 tcData[5], in highp vec2 size, in highp vec2 dx, in highp vec2 dy); \n"
++#endif
+ 			;
+ 	}
+ };
+@@ -588,6 +593,9 @@ public:
+ 			} else {
+ 				m_part =
+ 					"  lowp vec4 readtex0;																	\n"
++#ifdef BAR_NX_PORT
++					"  if (uBarHd[0] != 0) readtex0 = barHd(uTex0, tcData0, uTexSize[0], dFdx(mTexCoord)*uShiftScale[0]*uHDRatio[0], dFdy(mTexCoord)*uShiftScale[0]*uHDRatio[0]); else \n"
++#endif
+ 					"  READ_TEX(readtex0, uTex0, tcData0, uFbMonochrome[0], uFbFixedAlpha[0])			\n"
+ 					;
+ 			}
+@@ -636,6 +644,9 @@ public:
+ 						"  } else readtex0 = readTexMS(uMSTex0, tcData0, uFbMonochrome[0], uFbFixedAlpha[0]);			\n";
+ 				} else {
+ 					shaderPart = "  lowp vec4 readtex0;																		\n"
++#ifdef BAR_NX_PORT
++								"  if (uBarHd[0] != 0) readtex0 = barHd(uTex0, tcData0, uTexSize[0], dFdx(mTexCoord)*uShiftScale[0]*uHDRatio[0], dFdy(mTexCoord)*uShiftScale[0]*uHDRatio[0]); else \n"
++#endif
+ 								" READ_TEX(readtex0, uTex0, tcData0, mTexCoord, (uShiftScale[0]*uHDRatio[0]), textureEngine0, uFbMonochrome[0], uFbFixedAlpha[0])				\n";
+ 				}
+ 			}
+@@ -691,6 +702,9 @@ public:
+ 						"  } else readtex1 = readTexMS(uMSTex1, tcData1, uFbMonochrome[1], uFbFixedAlpha[1]);					\n";
+ 				} else {
+ 					shaderPart = "  lowp vec4 readtex1;																				\n"
++#ifdef BAR_NX_PORT
++								"  if (uBarHd[1] != 0) readtex1 = barHd(uTex1, tcData1, uTexSize[1], dFdx(mTexCoord)*uShiftScale[1]*uHDRatio[1], dFdy(mTexCoord)*uShiftScale[1]*uHDRatio[1]); else \n"
++#endif
+ 								"  READ_TEX(readtex1, uTex1, tcData1, mTexCoord, (uShiftScale[1]*uHDRatio[1]), textureEngine1, uFbMonochrome[1], uFbFixedAlpha[1])						\n";
+ 
+ 				}
+@@ -1066,6 +1080,19 @@ public:
+ 				"    lod_frac = clamp(lod_frac - 1.0, -1.0, 1.0);						\n"
+ 				"  }																	\n"
+ 				"																		\n"
++#ifdef BAR_NX_PORT
++				// The N64's smaller versions of an HD texture are not used: it has its own.
++				"  if (uBarHd[0] != 0 && uTextureDetail != 2) {							\n"
++				"    highp vec2 hdDx = dFdx(vLodTexCoord) * uShiftScale[0] * uHDRatio[0];	\n"
++				"    highp vec2 hdDy = dFdy(vLodTexCoord) * uShiftScale[0] * uHDRatio[0];	\n"
++				"    readtex0 = barHd(uTex0, tcData0, uTexSize[0], hdDx, hdDy);			\n"
++				"    if (uEnableLod != 0) readtex1 = readtex0;							\n"
++				"    else if (uBarHd[1] != 0)											\n"
++				"      readtex1 = barHd(uTex1, tcData1, uTexSize[1], dFdx(vLodTexCoord) * uShiftScale[1] * uHDRatio[1], dFdy(vLodTexCoord) * uShiftScale[1] * uHDRatio[1]);	\n"
++				"    else {READ_TEX0_MIPMAP(readtex1, uTex1, tcData1);}					\n"
++				"    return lod_frac;													\n"
++				"  }																	\n"
++#endif
+ 				"#ifndef MAX_ANISO_SAMPLES												\n"
+ 				"#define MAX_ANISO_SAMPLES 16											\n"
+ 				"#endif																	\n"
+@@ -1402,6 +1429,17 @@ public:
+ 			"  tcData[4] = tileCoord - intPart; \n"
+ 			"}  \n"
+ 
++#ifdef BAR_NX_PORT
++			// tcData[0] and tcData[3]: the texels left above and right below, after the tile's clamp, mirror and
++			// repeat. Where they are far apart the texture repeats between them, which the sampler does too. The
++			// derivatives are those of the coordinate before all that: they have no jump at the texture's edges.
++			"lowp vec4 barHd(in sampler2D tex, in highp vec2 tcData[5], in highp vec2 size, in highp vec2 dx, in highp vec2 dy) \n"
++			"{  \n"
++			"  highp vec2 d = tcData[3] - tcData[0]; \n"
++			"  d = mix(d, vec2(1.0), step(1.5, abs(d))); \n"
++			"  return textureGrad(tex, (tcData[0] + d * tcData[4] + uBilinearOffset) / size, dx / size, dy / size); \n"
++			"}  \n"
++#endif
+ 			;
+ 	}
+ };
+diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp
+index abc302c..eb9b56e 100644
+--- a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp
++++ b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryAccurate.cpp
+@@ -210,6 +210,9 @@ public:
+ 	{
+ 		m_useTile[0] = _useT0;
+ 		m_useTile[1] = _useT1;
++		#ifdef BAR_NX_PORT
++		LocateUniform(uBarHd);
++#endif
+ 		LocateUniform(uTexWrap[0]);
+ 		LocateUniform(uTexWrap[1]);
+ 		LocateUniform(uTexClamp[0]);
+@@ -252,6 +255,14 @@ public:
+ 		uBilinearOffset.set(bilinearOffset, bilinearOffset, _force);
+ 
+ 		TextureCache & cache = textureCache();
++#ifdef BAR_NX_PORT
++		int aBarHd[2] = { 0, 0 };
++		for (u32 t = 0; t < 2; ++t) {
++			if (m_useTile[t] && cache.current[t] != nullptr && cache.current[t]->bHDTexture)
++				aBarHd[t] = 1;
++		}
++		uBarHd.set(aBarHd[0], aBarHd[1], _force);
++#endif
+ 		for (u32 t = 0; t < 2; ++t) {
+ 			if (!m_useTile[t])
+ 				continue;
+@@ -263,6 +274,12 @@ public:
+ 
+ 			aTexSize[t][0] = pTexture->width * pTexture->hdRatioS;
+ 			aTexSize[t][1] = pTexture->height * pTexture->hdRatioT;
++#ifdef BAR_NX_PORT
++			if (pTexture->bHDTexture) {
++				aTexSize[t][0] = pTexture->barHdWidth;
++				aTexSize[t][1] = pTexture->barHdHeight;
++			}
++#endif
+ 
+ 
+ 			if (pTile->textureMode != TEXTUREMODE_BGIMAGE && pTile->textureMode != TEXTUREMODE_FRAMEBUFFER_BG) {
+@@ -339,6 +356,9 @@ public:
+ 
+ private:
+ 	bool m_useTile[2];
++#ifdef BAR_NX_PORT
++	iv2Uniform uBarHd;
++#endif
+ 	fv2Uniform uTexWrap[2];
+ 	fv2Uniform uTexClamp[2];
+ 	fv2Uniform uTexWrapEn[2];
+diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp
+index 05f5892..beece62 100644
+--- a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp
++++ b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp
+@@ -10,6 +10,8 @@
+ #include <RSP.h>
+ #include <VI.h>
+ 
++extern bool g_barHudAnchor; // BAR_NX_PORT, GraphicsDrawer.cpp
++
+ namespace {
+ using namespace glsl;
+ /*---------------UniformGroup-------------*/
+@@ -488,7 +490,15 @@ public:
+ 		const bool isOrthographicProjection = gSP.matrix.projection[3][2] == -1.f;
+ 		float adjustTrans[2] = { 0.0f, 0.0f };
+ 		float adjustScale[2] = { 1.0f, 1.0f };
+-		if (dwnd().isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100)) {
++		// BAR_NX_PORT: in the 16:9 race (g_barHudAnchor, GraphicsDrawer.cpp) an orthographic layer is the
++		// HUD drawn as geometry -- the speedometer's needle, beside its left-pinned dial -- so it is
++		// pinned to the left edge like the dial: x' = x * scale, no centring offset. guOrtho leaves
++		// [2][3] = 0 and [3][3] = 1; BAR's needle projection does not pass the test below.
++		const bool barOrthoHud = g_barHudAnchor && gSP.matrix.projection[2][3] == 0.f &&
++			gSP.matrix.projection[3][3] == 1.f;
++		if (dwnd().isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100) && barOrthoHud) {
++			adjustScale[0] = dwnd().getAdjustScale();
++		} else if (dwnd().isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100)) {
+ 			if (isOrthographicProjection) {
+ 				adjustScale[1] = 1.0f / dwnd().getAdjustScale();
+ 				adjustTrans[1] = static_cast<f32>(gDP.colorImage.width) * 3.0f / 4.0f * (1.0f - adjustScale[1]) / 2.0f;
+diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp
+index ba67180..6c56cef 100644
+--- a/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp
++++ b/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp
+@@ -1,6 +1,7 @@
+ #include <fstream>
+ #include <assert.h>
+ #include <cstdlib>
++#include <cstdio>
+ #include <cstring>
+ #include <algorithm>
+ #include <iomanip>
+@@ -84,6 +85,12 @@ line_4..line_Count+3  combiners keys in hex form, one key per line
+ bool ShaderStorage::_saveCombinerKeys(const graphics::Combiners & _combiners) const
+ {
+ 	std::string keysFileName = getStorageFileName(m_glinfo, "keys");
++#ifdef BAR_NX_PORT
++	// Switch port: written next to the old file and moved over it once complete, so a console
++	// app closed from the HOME menu in the middle of a save leaves the previous keys intact.
++	const std::string finalKeysFileName = keysFileName;
++	keysFileName += ".tmp";
++#endif
+ 
+ #if defined(OS_WINDOWS) && !defined(MINGW)
+ 	std::ofstream keysOut(keysFileName, std::ofstream::trunc);
+@@ -109,7 +116,14 @@ bool ShaderStorage::_saveCombinerKeys(const graphics::Combiners & _combiners) co
+ 
+ 	keysOut.flush();
+ 	keysOut.close();
++#ifdef BAR_NX_PORT
++	if (!keysOut)
++		return false;
++	std::remove(finalKeysFileName.c_str());
++	return std::rename(keysFileName.c_str(), finalKeysFileName.c_str()) == 0;
++#else
+ 	return true;
++#endif
+ }
+ 
+ /*
+diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_SpecialShadersFactory.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_SpecialShadersFactory.cpp
+index 839054c..53cd74b 100644
+--- a/src/Graphics/OpenGLContext/GLSL/glsl_SpecialShadersFactory.cpp
++++ b/src/Graphics/OpenGLContext/GLSL/glsl_SpecialShadersFactory.cpp
+@@ -90,7 +90,12 @@ namespace glsl {
+ 				;
+ 
+ 			if (config.frameBufferEmulation.N64DepthCompare == Config::dcDisable) {
+-				if (_glinfo.fetch_depth) {
++				// BAR_NX_PORT: gl_LastFragDepthARM is a GLSL ES extension, and only the ES header enables it
++				// (glsl_CombinerProgramBuilderCommon.cpp). Mesa llvmpipe reports the extension on desktop GL
++				// too (port/switch/hosttest, 2026-12-20), so this shader failed to compile there, glUseProgram
++				// kept the previous combiner and Beetle Adventure Racing's depth fog (Mount Mayhem) drew
++				// nothing. Whether the console's nouveau reports it was not measured. Read the depth texture.
++				if (_glinfo.fetch_depth && _glinfo.isGLESX) {
+ 					m_part +=
+ 						"  highp float bufZ = gl_LastFragDepthARM;	\n"
+ 						;
+@@ -120,10 +125,13 @@ namespace glsl {
+ 				"  mediump int y0 = clamp(iZ/512, 0, 511);					\n"
+ 				"  mediump int x0 = iZ - 512*y0;							\n"
+ 				"  highp uint iN64z = texelFetch(uZlutImage,ivec2(x0,y0), 0).r;		\n"
+-				"  highp float n64z = clamp(float(iN64z)/65532.0, 0.0, 1.0);\n"
+-				"  highp int index = min(255, int(n64z*255.0));				\n"
++				// BAR_NX_PORT: the weight changes evenly between two entries of the palette, not in 256 steps that show as
++				// bands on what stands in the haze. The last entry, the sky's, is not mixed into the one before.
++				"  highp float n64z = min(float(iN64z)/256.0, 255.0);		\n"
++				"  highp int index = int(n64z);								\n"
+ 				"  highp uint iAlpha = texelFetch(uTlutImage,ivec2(index,0), 0).r;\n"
+-				"  return float(iAlpha>>8)/255.0;							\n"
++				"  highp uint iNext = texelFetch(uTlutImage,ivec2(index < 254 ? index + 1 : index,0), 0).r;\n"
++				"  return mix(float(iAlpha>>8), float(iNext>>8), fract(n64z))/255.0;\n"
+ 				"}															\n"
+ 				"void main()												\n"
+ 				"{															\n"
+diff --git a/src/Graphics/OpenGLContext/ThreadedOpenGl/atomicops.h b/src/Graphics/OpenGLContext/ThreadedOpenGl/atomicops.h
+index ff828ca..513c31d 100644
+--- a/src/Graphics/OpenGLContext/ThreadedOpenGl/atomicops.h
++++ b/src/Graphics/OpenGLContext/ThreadedOpenGl/atomicops.h
+@@ -349,7 +349,7 @@ extern "C" {
+ }
+ #elif defined(__MACH__)
+ #include <mach/mach.h>
+-#elif defined(__unix__)
++#elif defined(__unix__) || defined(__SWITCH__)
+ #include <semaphore.h>
+ #endif
+ 
+@@ -483,7 +483,7 @@ namespace moodycamel
+ 				}
+ 			}
+ 		};
+-#elif defined(__unix__)
++#elif defined(__unix__) || defined(__SWITCH__)
+ 		//---------------------------------------------------------
+ 		// Semaphore (POSIX, Linux)
+ 		//---------------------------------------------------------
+diff --git a/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp b/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp
+index 598b4c0..721c183 100644
+--- a/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp
++++ b/src/Graphics/OpenGLContext/opengl_ContextImpl.cpp
+@@ -186,8 +186,15 @@ void ContextImpl::clearColorBuffer(f32 _red, f32 _green, f32 _blue, f32 _alpha)
+ 		m_cachedFunctions->getCachedClearColor()->setClearColor(_red, _green, _blue, _alpha);
+ 		glClear(GL_COLOR_BUFFER_BIT);
+ 	} else {
++#ifdef BAR_NX_PORT
++		// Switch port: glClearBufferfv left the window's framebuffer unchanged on Mesa (host test,
++		// 2026-12-20 and 21), so the sides of the menus kept strips of the last 16:9 race.
++		glClearColor(_red, _green, _blue, _alpha);
++		glClear(GL_COLOR_BUFFER_BIT);
++#else
+ 		GLfloat values[4] = {_red, _green, _blue, _alpha};
+ 		glClearBufferfv(GL_COLOR, 0, values);
++#endif
+ 	}
+ 
+ 	enableScissor->enable(true);
+diff --git a/src/Graphics/OpenGLContext/opengl_GLInfo.cpp b/src/Graphics/OpenGLContext/opengl_GLInfo.cpp
+index c41c6a4..638824e 100644
+--- a/src/Graphics/OpenGLContext/opengl_GLInfo.cpp
++++ b/src/Graphics/OpenGLContext/opengl_GLInfo.cpp
+@@ -137,6 +137,12 @@ void GLInfo::init() {
+ 			shaderStorage = numBinaryFormats > 0;
+ 		}
+ 	}
++#ifdef BAR_NX_PORT
++	// Switch port: keep only the combiner keys (compiled again at the next start). Saving program
++	// binaries rewrites every program at each save, and a binary loaded at the next start is a
++	// path the console has never been seen to draw with.
++	shaderStorage = false;
++#endif
+ 
+ 	parallelShaderCompile = Utils::isExtensionSupported(*this, "GL_ARB_parallel_shader_compile") ||
+ 		Utils::isExtensionSupported(*this, "GL_KHR_parallel_shader_compile");
+diff --git a/src/GraphicsDrawer.cpp b/src/GraphicsDrawer.cpp
+index 9f7796f..77ea524 100644
+--- a/src/GraphicsDrawer.cpp
++++ b/src/GraphicsDrawer.cpp
+@@ -3,6 +3,7 @@
+ #include <thread>
+ #include <assert.h>
+ #include <cmath>
++#include <set>
+ #include "Platform.h"
+ #include "Graphics/Context.h"
+ #include "DisplayWindow.h"
+@@ -171,9 +172,12 @@ SPVertex & GraphicsDrawer::getCurrentDMAVertex()
+ inline
+ bool _needAdjustCoordinate(DisplayWindow & _wnd)
+ {
++	// BAR_NX_PORT: a viewport within one pixel of the colour image's width counts as full width. Beetle
++	// Adventure Racing clamps its viewport to width - 1 (319 of 320), and the exact test below then
++	// squeezed the race's scissor into the middle 4:3 of a 16:9 frame, leaving the sides undrawn.
+ 	return _wnd.isAdjustScreen() &&
+-		gSP.viewport.width < gDP.colorImage.width &&
+-		u32(gSP.viewport.width + gSP.viewport.x * 2.0f) != gDP.colorImage.width &&
++		gSP.viewport.width + 1.0f < gDP.colorImage.width &&
++		fabsf(gSP.viewport.width + gSP.viewport.x * 2.0f - f32(gDP.colorImage.width)) > 1.0f &&
+ 		gDP.colorImage.width > VI.width * 98 / 100;
+ }
+ 
+@@ -185,6 +189,96 @@ void _adjustScissorX(f32 & _X0, f32 & _X1, float _scale)
+ 	_X1 = (_X1 - halfX) * _scale + halfX;
+ }
+ 
++// BAR_NX_PORT: HUD anchoring in the 16:9 race. Set by the Switch port (gliden64_glue.cpp) only while
++// it has switched GLideN64 to adjust mode for a race. The rule is the PC port's (docs/technical/06):
++// a 2D element entirely in the top 33 % or the bottom 40 % of the screen belongs to the HUD and is
++// pinned to the nearer side edge; the race messages between the two bands stay centred. Pinning is a
++// translation, not a stretch: x' = O + (x - O) * scale with O the left (0) or right (width) edge,
++// where the stock adjust uses the centre.
++bool g_barHudAnchor = false;
++
++// BAR_NX_PORT: called before each draw with what it is, so that the port can work on the finished 3D
++// scene before the 2D layer goes over it (gliden64_glue.cpp).
++enum BarDraw { BAR_DRAW_SCENE, BAR_DRAW_FLAT, BAR_DRAW_FILL, BAR_DRAW_RECT, BAR_DRAW_DEPTH_RECT };
++void barBeforeDraw(int kind);
++
++extern u32 g_barDisplayList;	// Textures.cpp
++
++// BAR_NX_PORT: true while the screen is split between two players: no scene of the last display list was as tall as the
++// screen. There is no middle band then: each half has its HUD, and the map lies across both.
++static bool s_barSplit = false;
++
++static
++void _barSeeScene()
++{
++	static u32 list = 0;
++	static f32 tallest = 0.0f;
++	if (list != g_barDisplayList) {
++		list = g_barDisplayList;
++		s_barSplit = tallest > 0.0f && tallest < (VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f) * 0.55f;
++		tallest = 0.0f;
++	}
++	tallest = std::max(tallest, gDP.scissor.lry - gDP.scissor.uly);
++}
++
++static
++f32 _barRectOrigin(f32 _ulx, f32 _uly, f32 _lrx, f32 _lry)
++{
++	const f32 width = static_cast<f32>(gDP.colorImage.width);
++	if (!g_barHudAnchor)
++		return width / 2.0f;
++	const f32 height = VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f;
++	const f32 top = std::min(_uly, _lry), bottom = std::max(_uly, _lry);
++	if (!s_barSplit && !(bottom <= height * 0.33f || top >= height * 0.60f))
++		return width / 2.0f;
++	return (_ulx + _lrx) * 0.5f < width / 2.0f ? 0.0f : width;
++}
++
++// BAR_NX_PORT: the same for a textured rectangle, which is mostly one letter of a text. A text goes to its place as a
++// whole: with two players the messages are inside the bands above, and each letter of "GO!" went to the edge nearer to
++// it, the text torn apart around the middle. So the display list is read on from here for the rectangles that continue
++// this one on its row; a row that lies over the middle of the screen is a message and stays centred, any other is
++// placed by its own middle.
++static
++f32 _barTexrectOrigin(f32 _ulx, f32 _uly, f32 _lrx, f32 _lry)
++{
++	const f32 width = static_cast<f32>(gDP.colorImage.width);
++	if (!g_barHudAnchor)
++		return width / 2.0f;
++	static struct { u32 from, to; f32 left, right, top, bottom, origin; } row = {};
++	static u32 list = 0;
++	const u32 pc = RSP.PC[RSP.PCi];
++	if (list == g_barDisplayList && pc > row.from && pc <= row.to && _ulx >= row.left && _lrx <= row.right &&
++		_uly >= row.top && _lry <= row.bottom)
++		return row.origin;
++	list = g_barDisplayList;
++	row = { pc, pc, _ulx, _lrx, _uly, _lry, 0.0f };
++	f32 last = _lrx;
++	for (u32 at = pc; at + 8 <= RDRAMSize && at < pc + 8 * 160; at += 8) {
++		const u32 w0 = *(u32*)&RDRAM[at], command = w0 >> 24;
++		if (command == 0xB8 || command == 0xDF || command == 0x06 || command == 0xDE)	// the list ends or calls another
++			break;
++		if (command != 0xE4 && command != 0xE5)
++			continue;
++		const u32 w1 = *(u32*)&RDRAM[at + 4];
++		const f32 right = f32((w0 >> 12) & 0xFFF) / 4.0f, bottom = f32(w0 & 0xFFF) / 4.0f;
++		const f32 left = f32((w1 >> 12) & 0xFFF) / 4.0f, top = f32(w1 & 0xFFF) / 4.0f;
++		const f32 both = std::min(bottom, row.bottom) - std::max(top, row.top);
++		if (both < (bottom - top) * 0.4f || left < last - 10.0f || left > last + 24.0f)
++			break;
++		last = right;
++		row.to = at + 8 * 3;	// past the two halves of the command
++		row.left = std::min(row.left, left);
++		row.right = std::max(row.right, right);
++		row.top = std::min(row.top, top);
++		row.bottom = std::max(row.bottom, bottom);
++	}
++	const f32 middle = width / 2.0f;
++	const bool message = row.left < middle + 2.0f && row.right > middle - 2.0f;
++	row.origin = message ? middle : _barRectOrigin(row.left, row.top, row.right, row.bottom);
++	return row.origin;
++}
++
+ inline
+ s32 roundup(f32 _v, f32 _scale)
+ {
+@@ -216,6 +310,7 @@ void GraphicsDrawer::updateScissor(FrameBuffer * _pBuffer) const
+ 		SY1 *= 512.0f / SX1;
+ 	}
+ 
++	{ extern void barDbgRdp(const char*, int, int, int, int, unsigned, unsigned); barDbgRdp("sciss", int(SX0), int(SY0), int(SX1), int(SY1), unsigned(gSP.viewport.x)|(unsigned(gSP.viewport.width)<<16), unsigned(gDP.colorImage.width)|(_needAdjustCoordinate(wnd)?0x10000u:0)); } /* BAR_DBG_RDP */
+ 	if (_needAdjustCoordinate(wnd))
+ 		_adjustScissorX(SX0, SX1, wnd.getAdjustScale());
+ 
+@@ -859,6 +954,11 @@ void GraphicsDrawer::drawTriangles()
+ 		return;
+ 	}
+ 
++#ifdef BAR_NX_PORT
++	if (gSP.matrix.projection[3][3] == 0.0f)
++		_barSeeScene();
++	barBeforeDraw(gSP.matrix.projection[3][3] == 0.0f ? BAR_DRAW_SCENE : BAR_DRAW_FLAT);
++#endif
+ 	_prepareDrawTriangle(DrawingState::Triangle);
+ 	Context::DrawTriangleParameters triParams;
+ 	triParams.mode = drawmode::TRIANGLES;
+@@ -1119,6 +1219,9 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
+ 
+ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
+ {
++#ifdef BAR_NX_PORT
++	barBeforeDraw(BAR_DRAW_FILL);
++#endif
+ 	m_texrectDrawer.draw();
+ 	m_statistics.fillRects++;
+ 
+@@ -1167,8 +1270,15 @@ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
+ 	DisplayWindow & wnd = dwnd();
+ 	if (wnd.isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100) && (static_cast<u32>(_lrx - _ulx) < VI.width * 9 / 10)) {
+ 		const float scale = wnd.getAdjustScale();
+-		const float offsetx = static_cast<f32>(gDP.colorImage.width) * (1.0f - scale) / 2.0f;
+-		for (u32 i = 0; i < 4; ++i) {
++		const float origin = _barRectOrigin(f32(_ulx), f32(_uly), f32(_lrx), f32(_lry)); // BAR_NX_PORT
++		const float offsetx = origin * (1.0f - scale);
++		// BAR_NX_PORT: the line between two players' halves reaches from edge to edge.
++		const bool line = g_barHudAnchor && s_barSplit && _lry - _uly <= 2 && static_cast<u32>(_lrx - _ulx) > VI.width * 8 / 10;
++		if (line) {
++			m_rect[0].x = m_rect[2].x = 0.0f;
++			m_rect[1].x = m_rect[3].x = static_cast<f32>(gDP.colorImage.width);
++		}
++		for (u32 i = 0; i < 4 && !line; ++i) {
+ 			m_rect[i].x *= scale;
+ 			m_rect[i].x += offsetx;
+ 		}
+@@ -1190,6 +1300,20 @@ static
+ bool texturedRectShadowMap(const GraphicsDrawer::TexturedRectParams &)
+ {
+ 	FrameBuffer * pCurrentBuffer = frameBufferList().getCurrent();
++#ifdef BAR_NX_PORT
++	{
++		// BAR_DBG_FOG=1: the first texture rectangles that read the depth buffer, and what this path saw.
++		static int n = getenv("BAR_DBG_FOG") != nullptr ? 0 : 1000;
++		if (n < 12 && gDP.textureImage.size == 2 && gDP.textureImage.address >= gDP.depthImageAddress &&
++			gDP.textureImage.address < gDP.depthImageAddress + 0x30000) {
++			n++;
++			printf("[fog] tex %06X z %06X cimg %06X w %u buf %p depth %p int %d tlut %u fmt %u\n",
++				gDP.textureImage.address, gDP.depthImageAddress, gDP.colorImage.address, gDP.colorImage.width,
++				(void*)pCurrentBuffer, pCurrentBuffer ? (void*)pCurrentBuffer->m_pDepthBuffer : nullptr,
++				Context::IntegerTextures ? 1 : 0, gDP.otherMode.textureLUT, gDP.textureImage.format);
++		}
++	}
++#endif
+ 	if (pCurrentBuffer != nullptr) {
+ 		if (gDP.textureImage.size == 2 && gDP.textureImage.address >= gDP.depthImageAddress &&
+ 			gDP.textureImage.address < (gDP.depthImageAddress + gDP.colorImage.width*gDP.colorImage.width * 6 / 4)) {
+@@ -1332,6 +1456,11 @@ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _pa
+ 
+ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+ {
++#ifdef BAR_NX_PORT
++	if (_params.texrectCmd)
++		barBeforeDraw(gDP.textureImage.address >= gDP.depthImageAddress && gDP.textureImage.address < gDP.depthImageAddress + 0x30000 ?
++			BAR_DRAW_DEPTH_RECT : BAR_DRAW_RECT);
++#endif
+ 	gSP.changed &= ~CHANGED_GEOMETRYMODE; // Don't update cull mode
+ 	m_drawingState = DrawingState::TexRect;
+ 	m_statistics.texRects++;
+@@ -1380,6 +1509,26 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+ 		&& (cache.current[0] != nullptr)
+ 		//		&& (cache.current[0] == nullptr || cache.current[0]->format == G_IM_FMT_RGBA || cache.current[0]->format == G_IM_FMT_CI)
+ 		&& !bUseFbTexture && !bUseHdTexture);
++#ifdef BAR_NX_PORT
++	{
++		// BAR_DBG_RECT=<row>: every distinct texture rectangle that covers this row of the N64's picture.
++		static const char* row = getenv("BAR_DBG_RECT");
++		if (row != nullptr && _params.uly <= atof(row) + 1.0 && _params.lry >= atof(row) && gSP.textureTile[0] != nullptr && cache.current[0] != nullptr) {
++			const gDPTile & tile = *gSP.textureTile[0];
++			const CachedTexture & tex = *cache.current[0];
++			char line[400];
++			snprintf(line, sizeof(line), "[bar-rect] x %.2f-%.2f y %.2f-%.2f s %.2f t %.2f dsdx %.3f dtdy %.3f cycle %u filter %u"
++				" | tile fmt %u siz %u line %u tmem %u uls %.2f ult %.2f lrs %.2f lrt %.2f mask %u/%u clamp %u/%u mirror %u/%u"
++				" | tex %ux%u load %ux%u clamp %ux%u mask %u/%u", _params.ulx, _params.lrx, _params.uly, _params.lry,
++				_params.s / 32.0f, _params.t / 32.0f, _params.dsdx, _params.dtdy, gDP.otherMode.cycleType, gDP.otherMode.textureFilter,
++				tile.format, tile.size, tile.line, tile.tmem, tile.fuls, tile.fult, tile.flrs, tile.flrt, tile.masks, tile.maskt,
++				tile.clamps, tile.clampt, tile.mirrors, tile.mirrort, tex.width, tex.height, unsigned(tile.loadWidth), unsigned(tile.loadHeight),
++				tex.clampWidth, tex.clampHeight, tex.maskS, tex.maskT);
++			static std::set<std::string> seen;
++			if (seen.size() < 3000 && seen.insert(line).second) fprintf(stderr, "%s\n", line);
++		}
++	}
++#endif
+ 	const float Z = (gDP.otherMode.depthSource == G_ZS_PRIM) ? gDP.primDepth.z : 0.0f;
+ 	const float W = 1.0f;
+ 	const f32 ulx = _params.ulx;
+@@ -1508,7 +1657,8 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+ 		((gDP.colorImage.width > VI.width * 98 / 100) && (static_cast<u32>(_params.lrx - _params.ulx) < VI.width * 9 / 10))))
+ 	{
+ 		const float scale = wnd.getAdjustScale();
+-		const float offsetx = static_cast<f32>(gDP.colorImage.width) * (1.0f - scale) / 2.0f;
++		const float origin = _barTexrectOrigin(_params.ulx, _params.uly, _params.lrx, _params.lry); // BAR_NX_PORT
++		const float offsetx = origin * (1.0f - scale);
+ 		for (u32 i = 0; i < 4; ++i) {
+ 			m_rect[i].x *= scale;
+ 			m_rect[i].x += offsetx;
+diff --git a/src/Textures.cpp b/src/Textures.cpp
+index 847289a..34e0548 100644
+--- a/src/Textures.cpp
++++ b/src/Textures.cpp
+@@ -21,10 +21,31 @@
+ #include "Graphics/Context.h"
+ #include "Graphics/Parameters.h"
+ #include "DisplayWindow.h"
++#ifdef BAR_NX_PORT
++#include "hd_pack.h"
++#endif
+ 
+ using namespace std;
+ using namespace graphics;
+ 
++#ifdef BAR_NX_PORT
++// The HD textures' names belong to hd_pack.cpp, which keeps every one it made: many entries here share them.
++#define BAR_DELETE_TEXTURE(_tex) do { if (!(_tex).bHDTexture) gfxContext.deleteTexture((_tex).name); } while (0)
++#else
++#define BAR_DELETE_TEXTURE(_tex) gfxContext.deleteTexture((_tex).name)
++#endif
++
++// Switch port: the texture pack replaces 2D art only (text, logos, HUD), which BAR draws with
++// texture rectangles, so a dump keeps only the textures a texture rectangle loads.
++static bool _barNxDumpAllowed()
++{
++#ifdef BAR_NX_PORT
++	return dwnd().getDrawer().getDrawingState() == DrawingState::TexRect;
++#else
++	return true;
++#endif
++}
++
+ u32 GetNone(u16 offset, u16 x, u16 i, u8 palette)
+ {
+ 	return 0x00000000;
+@@ -767,7 +788,7 @@ void TextureCache::destroy()
+ 	current[0] = current[1] = nullptr;
+ 
+ 	for (Textures::const_iterator cur = m_textures.cbegin(); cur != m_textures.cend(); ++cur)
+-		gfxContext.deleteTexture(cur->name);
++		BAR_DELETE_TEXTURE(*cur);
+ 	m_textures.clear();
+ 	m_lruTextureLocations.clear();
+ 
+@@ -795,7 +816,7 @@ void TextureCache::_checkHdTexLimit()
+ 		} else {
+ 			assert(m_hdTexCacheSize >= iter->textureBytes);
+ 			m_hdTexCacheSize -= iter->textureBytes;
+-			gfxContext.deleteTexture(iter->name);
++			BAR_DELETE_TEXTURE(*iter);
+ 			m_lruTextureLocations.erase(iter->crc);
+ 			iter = decltype(iter)(m_textures.erase(std::next(iter).base()));
+ 		}
+@@ -806,14 +827,47 @@ void TextureCache::_checkCacheSize()
+ {
+ 	if (m_textures.size() >= m_maxCacheSize) {
+ 		CachedTexture& clsTex = m_textures.back();
++#ifdef BAR_NX_PORT
++		// A unit that has not been used for long may still point at it (activateDummy).
++		for (CachedTexture *& pCurrent : current)
++			if (pCurrent == &clsTex)
++				pCurrent = nullptr;
++#endif
+ 		if (clsTex.bHDTexture)
+ 			m_hdTexCacheSize -= clsTex.textureBytes;
+-		gfxContext.deleteTexture(clsTex.name);
++		BAR_DELETE_TEXTURE(clsTex);
+ 		m_lruTextureLocations.erase(clsTex.crc);
+ 		m_textures.pop_back();
+ 	}
+ }
+ 
++#ifdef BAR_NX_PORT
++u32 g_barDisplayList = 0; // port/switch/platform/gliden64_glue.cpp counts them
++
++CachedTexture * TextureCache::_barTakeOver(u64 _place, u64 _crc64)
++{
++	if (m_barRedrawn.size() > 4096)
++		m_barRedrawn.clear();
++	Redrawn & entry = m_barRedrawn[_place];
++	const u64 last = entry.crc;
++	entry.crc = _crc64;
++	if (++entry.count < 5)
++		return nullptr;
++	Texture_Locations::iterator location = m_lruTextureLocations.find(last);
++	if (location == m_lruTextureLocations.end())
++		return nullptr;
++	Textures::iterator iter = location->second;
++	// Used in this frame already: its draws may still need it.
++	if (iter->barList == g_barDisplayList || iter->bHDTexture || iter->max_level != 0)
++		return nullptr;
++	m_lruTextureLocations.erase(location);
++	m_textures.splice(m_textures.begin(), m_textures, iter);
++	iter->crc = _crc64;
++	m_lruTextureLocations.insert(std::pair<u64, Textures::iterator>(_crc64, iter));
++	return &*iter;
++}
++#endif
++
+ CachedTexture * TextureCache::_addTexture(u64 _crc64)
+ {
+ 	if (m_curUnpackAlignment == 0)
+@@ -1091,10 +1145,10 @@ void TextureCache::_loadBackground(CachedTexture *pTexture)
+ 		return;
+ 	}
+ 
+-	if ((m_toggleDumpTex &&
++	if (_barNxDumpAllowed() && ((m_toggleDumpTex &&
+ 		config.textureFilter.txHiresEnable != 0 &&
+ 		config.hotkeys.enabledKeys[Config::HotKey::hkTexDump] != 0) ||
+-		config.textureFilter.txDump) {
++		config.textureFilter.txDump)) {
+ 		txfilter_dmptx((u8*)pDest, pTexture->width, pTexture->height,
+ 			pTexture->width, (u16)u32(glInternalFormat),
+ 			N64FormatSize(pTexture->format, pTexture->size),
+@@ -1496,10 +1550,10 @@ void TextureCache::_loadFast(u32 _tile, CachedTexture *_pTexture)
+ 			return;
+ 		}
+ 
+-		if ((m_toggleDumpTex &&
++		if (_barNxDumpAllowed() && ((m_toggleDumpTex &&
+ 			config.textureFilter.txHiresEnable != 0 &&
+ 			config.hotkeys.enabledKeys[Config::HotKey::hkTexDump] != 0) ||
+-			config.textureFilter.txDump) {
++			config.textureFilter.txDump)) {
+ 				config.textureFilter.txStrongCRC ?
+ 				txfilter_dmptx_strong((u8*)m_tempTextureHolder.data(), tmptex.width, tmptex.height,
+ 					tmptex.width, (u16)u32(glInternalFormat),
+@@ -1603,6 +1657,36 @@ void TextureCache::_loadFast(u32 _tile, CachedTexture *_pTexture)
+ 		gfxContext.setTextureUnpackAlignment(m_curUnpackAlignment);
+ }
+ 
++#ifdef BAR_NX_PORT
++// The port's HD textures (port/switch/platform/hd_pack.cpp) for the texels just decoded into m_tempTextureHolder.
++bool TextureCache::_barLoadHd(u32 _tile, CachedTexture *_pTexture, u32 _width, u32 _height)
++{
++	auto wrapOf = [](u8 _mask, u8 _clamp, u8 _mirror) -> u32 {
++		return _mask == 0 || (_clamp != 0 && _mirror == 0) ? kBarHdClamp : _mirror != 0 ? kBarHdMirror : kBarHdRepeat;
++	};
++	const u32 wrapS = wrapOf(_pTexture->maskS, _pTexture->clampS, _pTexture->mirrorS);
++	const u32 wrapT = wrapOf(_pTexture->maskT, _pTexture->clampT, _pTexture->mirrorT);
++	// A line of letters or the last strip of a picture is declared higher than what was loaded for it, and texture
++	// memory holds something else there each time: only the rows of its own load count.
++	const u32 lineBytes = _pTexture->line << (_pTexture->size == G_IM_SIZ_32b ? 4 : 3);
++	const u32 loaded = lineBytes != 0 && _pTexture->tMem < 512 ? gDP.loadInfo[_pTexture->tMem].bytes / lineBytes : 0;
++	if (loaded > 0 && loaded < _height)
++		_height = loaded;
++	BarHdTexture hd;
++	if (!barHdTextureFind(m_tempTextureHolder.data(), _width, _height, wrapS, wrapT, hd))
++		return false;
++	gfxContext.deleteTexture(_pTexture->name);
++	_pTexture->name = ObjectHandle(barHdTextureName(hd, wrapS, wrapT));
++	_pTexture->hdRatioS = f32(hd.width) / f32(_width);
++	_pTexture->hdRatioT = _pTexture->hdRatioS;		// what was found can have fewer rows than was asked for
++	_pTexture->barHdWidth = static_cast<u16>(hd.width);
++	_pTexture->barHdHeight = static_cast<u16>(hd.height);
++	_pTexture->bHDTexture = true;
++	_pTexture->textureBytes = 0;		// not this cache's to count
++	return true;
++}
++#endif
++
+ void TextureCache::_loadAccurate(u32 _tile, CachedTexture *_pTexture)
+ {
+ 	u64 ricecrc = 0;
+@@ -1619,6 +1703,10 @@ void TextureCache::_loadAccurate(u32 _tile, CachedTexture *_pTexture)
+ 			static_cast<u8>(gSP.texture.level - 1);
+ 		force32bitFormat = _pTexture->max_level > 0;
+ 	}
++#ifdef BAR_NX_PORT
++	// One format for all: the driver copies RGBA8 as it is, and storage fits more textures again.
++	force32bitFormat = true;
++#endif
+ 
+ 	u32 sizeShift = 1;
+ 	{
+@@ -1678,10 +1766,10 @@ void TextureCache::_loadAccurate(u32 _tile, CachedTexture *_pTexture)
+ 			getLoadParams(tmptex.format, tmptex.size);
+ 			_getTextureDestData(tmptex, &m_tempTextureHolder[texDataOffset], glInternalFormat, GetTexel, &line);
+ 
+-			if ((m_toggleDumpTex &&
++			if (_barNxDumpAllowed() && ((m_toggleDumpTex &&
+ 				config.textureFilter.txHiresEnable != 0 &&
+ 				config.hotkeys.enabledKeys[Config::HotKey::hkTexDump] != 0) ||
+-				config.textureFilter.txDump) {
++				config.textureFilter.txDump)) {
+ 				config.textureFilter.txStrongCRC ?
+ 					txfilter_dmptx_strong((u8*)(m_tempTextureHolder.data() + texDataOffset), tmptex.width, tmptex.height,
+ 						tmptex.width, (u16)u32(glInternalFormat),
+@@ -1742,10 +1830,15 @@ void TextureCache::_loadAccurate(u32 _tile, CachedTexture *_pTexture)
+ 			return;
+ 		}
+ 
+-		if ((m_toggleDumpTex &&
++#ifdef BAR_NX_PORT
++		if (_barLoadHd(_tile, _pTexture, tmptex.width, tmptex.height))
++			return;
++#endif
++
++		if (_barNxDumpAllowed() && ((m_toggleDumpTex &&
+ 			config.textureFilter.txHiresEnable != 0 &&
+ 			config.hotkeys.enabledKeys[Config::HotKey::hkTexDump] != 0) ||
+-			config.textureFilter.txDump) {
++			config.textureFilter.txDump)) {
+ 				config.textureFilter.txStrongCRC ?
+ 				txfilter_dmptx_strong((u8*)m_tempTextureHolder.data(), tmptex.width, tmptex.height,
+ 					tmptex.width, (u16)u32(glInternalFormat),
+@@ -1876,9 +1969,22 @@ u64 _calculateCRC(u32 _t, const TextureParams & _params, u32 _bytes)
+ 
+ void TextureCache::activateTexture(u32 _t, CachedTexture *_pTexture)
+ {
++#ifdef BAR_NX_PORT
++	_pTexture->barList = g_barDisplayList;
++#endif
+ 
+ 	Context::TexParameters params;
+ 	params.handle = _pTexture->name;
++#ifdef BAR_NX_PORT
++	if (_pTexture->bHDTexture) {
++		// Its filter and edges were set with its texels (barHdTextureUpload).
++		params.target = textureTarget::TEXTURE_2D;
++		params.textureUnitIndex = textureIndices::Tex[_t];
++		gfxContext.setTextureParameters(params);
++		current[_t] = _pTexture;
++		return;
++	}
++#endif
+ 	if (config.video.multisampling > 0 && _pTexture->frameBufferTexture == CachedTexture::fbMultiSample) {
+ 		params.target = textureTarget::TEXTURE_2D_MULTISAMPLE;
+ 		params.textureUnitIndex = textureIndices::MSTex[_t];
+@@ -1939,6 +2045,12 @@ void TextureCache::activateTexture(u32 _t, CachedTexture *_pTexture)
+ 
+ void TextureCache::activateDummy(u32 _t)
+ {
++#ifdef BAR_NX_PORT
++	// Called for a texture unit the shader does not read. What is bound there makes no difference, and
++	// changing it cost two calls and ended the run of draws that could go out as one (gl_batch.cpp).
++	if (current[_t] != nullptr)
++		return;
++#endif
+ 	Context::TexParameters params;
+ 	params.handle = m_pDummy->name;
+ 	params.target = textureTarget::TEXTURE_2D;
+@@ -2040,7 +2152,7 @@ void TextureCache::clear()
+ 	current[0] = current[1] = nullptr;
+ 
+ 	for (auto cur = m_textures.cbegin(); cur != m_textures.cend(); ++cur) {
+-		gfxContext.deleteTexture(cur->name);
++		BAR_DELETE_TEXTURE(*cur);
+ 	}
+ 	m_textures.clear();
+ 	m_lruTextureLocations.clear();
+@@ -2132,16 +2244,29 @@ void TextureCache::update(u32 _t)
+ 			return;
+ 		}
+ 
++#ifdef BAR_NX_PORT
++		for (CachedTexture *& pCurrent : current)
++			if (pCurrent == &currentTex)
++				pCurrent = nullptr;
++#endif
+ 		if (currentTex.bHDTexture)
+ 			m_hdTexCacheSize -= currentTex.textureBytes;
+-		gfxContext.deleteTexture(currentTex.name);
++		BAR_DELETE_TEXTURE(currentTex);
+ 		m_lruTextureLocations.erase(locations_iter);
+ 		m_textures.erase(iter);
+ 	}
+ 
+ 	m_misses++;
+ 
++#ifdef BAR_NX_PORT
++	const u64 place = (u64(gDP.loadInfo[pTile->tmem].texAddress) << 32) ^ (u64(pTile->tmem) << 52) ^
++		(u64(params.flags) << 20) ^ (u64(sizes.width) << 10) ^ sizes.height;
++	CachedTexture * pCurrent = _barTakeOver(place, crc);
++	if (pCurrent == nullptr)
++		pCurrent = _addTexture(crc);
++#else
+ 	CachedTexture * pCurrent = _addTexture(crc);
++#endif
+ 
+ 	pCurrent->address = gDP.loadInfo[pTile->tmem].texAddress;
+ 
+diff --git a/src/Textures.h b/src/Textures.h
+index b129458..4841fd1 100644
+--- a/src/Textures.h
++++ b/src/Textures.h
+@@ -51,6 +51,8 @@ struct CachedTexture
+ 		fbMultiSample = 2
+ 	} frameBufferTexture{ fbNone };
+ 	bool bHDTexture{ false };
++	u16		barHdWidth{ 0 }, barHdHeight{ 0 };	// BAR_NX_PORT: with bHDTexture, the size of what OpenGL has
++	u32		barList{ 0 };						// BAR_NX_PORT: the display list that used it last
+ };
+ 
+ struct TextureCache
+@@ -90,6 +92,7 @@ private:
+ 	CachedTexture * _addTexture(u64 _crc64);
+ 	void _loadFast(u32 _tile, CachedTexture *_pTexture);
+ 	void _loadAccurate(u32 _tile, CachedTexture *_pTexture);
++	bool _barLoadHd(u32 _tile, CachedTexture *_pTexture, u32 _width, u32 _height);	// BAR_NX_PORT
+ 	bool _loadHiresTexture(u32 _tile, CachedTexture *_pTexture, u64 & _ricecrc, u64 & _strongcrc);
+ 	void _loadBackground(CachedTexture *pTexture);
+ 	bool _loadHiresBackground(CachedTexture *_pTexture, u64 & _ricecrc);
+@@ -103,6 +106,16 @@ private:
+ 	typedef std::unordered_map<u64, Textures::iterator> Texture_Locations;
+ 	typedef std::unordered_map<u32, CachedTexture> FBTextures;
+ 	Textures m_textures;
++#ifdef BAR_NX_PORT
++	// Pictures the game draws itself (the minimap, four pieces every frame): the same place, size and format with
++	// new contents each time. After a few of them the next one takes over the last one's entry and storage.
++	struct Redrawn {
++		u32 count = 0;
++		u64 crc = 0;	// the entry it is now in m_lruTextureLocations
++	};
++	std::unordered_map<u64, Redrawn> m_barRedrawn;
++	CachedTexture * _barTakeOver(u64 _place, u64 _crc64);
++#endif
+ 	Texture_Locations m_lruTextureLocations;
+ 	FBTextures m_fbTextures;
+ 	CachedTexture * m_pDummy;
+@@ -114,8 +127,12 @@ private:
+ 
+ #ifdef VC
+ 	const size_t m_maxCacheSize = 1500u;
++#else
++#ifdef BAR_NX_PORT
++	const size_t m_maxCacheSize = 1500u;
+ #else
+ 	const size_t m_maxCacheSize = 8000u;
++#endif
+ #endif
+ 	u64 m_hdTexCacheSize = 0u;
+ };
+diff --git a/src/gDP.cpp b/src/gDP.cpp
+index a2805c4..c903a72 100644
+--- a/src/gDP.cpp
++++ b/src/gDP.cpp
+@@ -897,8 +897,23 @@ void gDPMemset(u32 value, u32 addr, u32 length)
+ 	}
+ }
+ 
++// BAR_NX_PORT diagnostic: BAR_DBG_RDP=1 logs to stderr every distinct fill rectangle (with its fill
++// colour, colour-image width and cycle type) and every distinct scissor (with the viewport and whether
++// adjust mode squeezed it), the first time each appears, up to 400 lines. It is how the race's black
++// margin strips and the 319-wide viewport were found (port/switch/PORT-NOTES.md, Widescreen races).
++#include <set>
++#include <cstdio>
++#include <cstdlib>
++void barDbgRdp(const char* kind, int a, int b, int c, int d, unsigned e, unsigned f) {
++	static const bool on = std::getenv("BAR_DBG_RDP") != nullptr; if (!on) return;
++	static std::set<std::string> seen; char buf[160];
++	std::snprintf(buf, sizeof(buf), "%s %d %d %d %d %08x %08x", kind, a, b, c, d, e, f);
++	if (seen.insert(buf).second && seen.size() < 400) std::fprintf(stderr, "[rdp] %s\n", buf);
++}
++
+ void gDPFillRectangle( s32 ulx, s32 uly, s32 lrx, s32 lry )
+ {
++	barDbgRdp("fill", ulx, uly, lrx, lry, gDP.fillColor.color, gDP.colorImage.width | (gDP.otherMode.cycleType<<16));
+ 	GraphicsDrawer & drawer = dwnd().getDrawer();
+ 	if (gDP.otherMode.cycleType == G_CYC_FILL) {
+ 		++lrx;

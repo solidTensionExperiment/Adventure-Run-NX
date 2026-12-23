@@ -1,0 +1,174 @@
+// platform/platform.h - declarations shared by the Switch platform layer (port/switch/platform/).
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ultramodern/renderer_context.hpp"
+
+struct SDL_Window;
+
+namespace bar::nx {
+
+// Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
+// validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
+inline const std::filesystem::path& data_dir() {
+    static const std::filesystem::path dir = "sdmc:/switch/BeetleAdventureRacing";
+    return dir;
+}
+
+// sdmc:/switch/BeetleAdventureRacing/settings.ini, written with defaults on the first run.
+struct Settings {
+    // GLideN64 UseNativeResolutionFactor: N times the N64's 320x240 (3 = 960x720, the height of the
+    // 720p screen), 0 = the screen's resolution. Renamed from resolution_factor (whose default was 0)
+    // so that existing settings files pick up the new default.
+    int resolution = 3;
+    // 1 = races in GLideN64's 16:9 mode (the menus stay as below); needs resolution 1 or more.
+    // PORT-NOTES.md, "Widescreen races". On by default since settings version 2: a file written by an
+    // earlier build (which wrote widescreen=0, the old default) has its value ignored once.
+    int widescreen = 1;
+    // 16:9 races: 1 = the HUD pinned to the screen's side edges, 0 = the HUD in the middle 4:3.
+    int hud_edges = 1;
+    // The menus (and races with widescreen=0): 0 = the original 4:3 picture, 1 = stretched to 16:9.
+    int stretch = 0;
+    // 1 = raise the CPU to 1785 MHz (the console's own boost-mode clock) while the game runs.
+    int cpu_boost = 1;
+    // GLideN64 bilinearMode: 1 = standard bilinear filtering, 0 = N64 3-point filtering.
+    int bilinear = 1;
+    // 1 = swap N64 A/B onto the Switch's B/A buttons (by position instead of by label).
+    int swap_ab = 0;
+    // The Wheel controller pattern: how many degrees of tilt are full lock, and 1 = steer the other way.
+    int wheel_angle = 25;
+    int wheel_invert = 0;
+    // Each player's vibration in percent (the N64's Rumble Pak), 0 = off.
+    int rumble_1 = 100, rumble_2 = 100, rumble_3 = 100, rumble_4 = 100;
+    // Smooths the edges of the 3D scene (anti_alias.cpp).
+    int antialias = 1;
+    // 1 = use <data dir>/hd_textures.bin when it is there (scripts/make-hd-textures.py).
+    int hd_textures = 1;
+    // How far away things are still drawn, in percent of the N64's (src/main/bar_frustum.cpp).
+    int draw_distance = 150;
+    // "gliden64.<Option>=<integer>" lines: any GLideN64 option (Video-GLideN64 section) set over the
+    // port's own values, for trying one on the console without a new build.
+    std::vector<std::pair<std::string, int>> gliden64;
+};
+const Settings& settings();
+void load_settings();
+// `resolution` as the game's Options menu last set it (any thread; settings() keeps what the game
+// started with until the main thread saves the change).
+int resolution_now();
+// The others that change while the game runs: from the port's menu, and the vibration also in Options > Controller.
+int rumble_now(int port);
+void set_rumble(int port, int percent);
+bool antialias_now();
+void set_antialias(bool on);
+bool hd_textures_now();
+void set_hd_textures(bool on);
+// A moment of vibration at the player's strength (input_switch.cpp, main thread).
+void rumble_test(int port);
+// Stops the vibration, and keeps it off until called with false (input_switch.cpp, main thread).
+void rumble_silence(bool silent);
+// Main thread, a few times a second: writes settings.ini after a change in the game's menu.
+void settings_poll();
+
+// The SDL window (created on the main thread in create_window, used by GLideN64 on the gfx thread).
+extern SDL_Window* window;
+// Main thread: SDL's video and the window, once (main_switch.cpp).
+bool open_window();
+// The OpenGL context, once; current on the calling thread when it is made (core_switch.cpp).
+bool make_gl_context();
+// How long the last display list took (render_gliden64.cpp, graphics thread).
+double last_draw_ms();
+int screen_width();
+int screen_height();
+
+// GLideN64 behind ultramodern's RendererContext (platform/render_gliden64.cpp).
+std::unique_ptr<ultramodern::renderer::RendererContext> create_render_context(
+    uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode);
+// Seeds GLideN64's in-memory configuration (platform/core_switch.cpp).
+void seed_gliden64_config();
+// Saves GLideN64's compiled-shader storage when it changed (platform/gliden64_glue.cpp).
+void save_gliden64_shaders();
+// Logs the OpenGL version and how GLideN64 started (platform/gliden64_glue.cpp).
+void log_gliden64_info(double rom_open_ms);
+// GLideN64's AspectRatio mode, changed between frames (platform/gliden64_glue.cpp).
+void set_gliden64_aspect(int aspect);
+// GLideN64's resolution, N times the N64's, changed between frames (platform/gliden64_glue.cpp).
+void set_gliden64_resolution(int factor);
+// Around a display list: whether its 3D scene gets the crack fill and the anti-aliasing once it is
+// complete (gliden64_glue.cpp, crack_fill.cpp, anti_alias.cpp).
+void begin_gliden64_scene(bool cracks, bool antialias);
+// gl_batch.cpp: sends the draws kept back; the gl: line of bar.log.
+void gl_batch_flush();
+void gl_batch_report(uint32_t frames);
+double gl_batch_ms();
+void end_gliden64_scene();
+// log_switch.cpp: bar.log goes to the card from the main thread. open: the file. take_streams: stdout and stderr
+// into the ring; false when they stay as they are. from_main_thread: from now on log_flush() is called regularly.
+void log_open(int file);
+bool log_take_streams();
+void log_from_main_thread();
+void log_flush();
+long log_write(const char* data, size_t size);
+// "Loading" in place of the frame about to be presented, until the game draws (loading_screen.cpp).
+bool loading_frame();
+// The start-up notice (disclaimer_switch.cpp). begin: opens the window and shows it, and from now on it waits for
+// its button on a thread of its own while the game loads; false when the system asked the game to close
+// (without a ROM there is nothing to load, and it waits itself). From GLideN64's start on loading_screen.cpp shows the
+// same picture in the same window, for as long as notice_picture() gives it (1280x720 RGBA, top row first; null
+// once the button was pressed).
+bool notice_begin();
+void draw_first_picture(const uint32_t* pixels);    // loading_screen.cpp
+bool notice_pending();
+const uint32_t* notice_picture();
+// Pin the race HUD to the side edges (GLideN64 patch, GraphicsDrawer.cpp). gliden64_glue.cpp.
+void set_gliden64_hud_anchor(bool on);
+// Animated 4:3 <-> 16:9: the picture t of the way to 16:9 (gliden64_glue.cpp).
+void set_gliden64_blend(float t);
+// The same picture is presented again; the HD textures on or off (gliden64_glue.cpp).
+void show_gliden64_again();
+void use_hd_textures(bool on, const std::string& path);
+// Share of the middle row of the next frame that is not black, read on the gfx thread before the
+// present (gliden64_glue.cpp); -1 when it cannot be read.
+int sample_picture_lit_percent();
+// The aspect mode the screen should have now: 16:9 "adjust" while racing (settings widescreen=1 and
+// a resolution of 1x or more), the menus' mode otherwise (platform/render_gliden64.cpp).
+int wanted_gliden64_aspect();
+// Where GLideN64's display-list interpreter is: fills `stack` (18 entries) with the return
+// addresses of nested lists and the current read position, returns the nesting depth
+// (platform/gliden64_glue.cpp).
+uint32_t gliden64_dl_position(uint32_t* stack);
+
+// Set once the VI thread has ticked and the renderer presented: the game may start.
+bool vi_ticked();
+void mark_vi_ticked();
+
+// Input (platform/input_switch.cpp). poll() runs on the main thread; the getters are lock-free and
+// may be called from any thread (the game thread reads them through the SI stub).
+void input_init();
+void input_poll();
+bool input_port_connected(int port);
+uint16_t input_buttons(int port);
+void input_stick(int port, int8_t* x, int8_t* y);
+// The port's menu asks for the end of the game; update_gfx does it.
+void input_request_exit();
+bool input_exit_requested();
+
+// Audio (platform/audio_switch.cpp).
+bool audio_init();
+void audio_shutdown();
+void audio_queue_samples(int16_t* samples, size_t sample_count);
+size_t audio_frames_remaining();
+void audio_set_frequency(uint32_t frequency);
+
+// CPU clock boost (platform/clocks_switch.cpp).
+void clocks_boost();
+void clocks_restore();
+// Called when the game loses (HOME menu, sleep) or regains focus.
+void clocks_focus(bool in_focus);
+
+} // namespace bar::nx

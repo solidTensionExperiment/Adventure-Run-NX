@@ -1,0 +1,62 @@
+# Adventure Run NX
+
+**An unofficial port of the Beetle Adventure Racing!**
+
+The N64 game (USA) running natively on the Nintendo Switch, as a homebrew `.nro` for consoles running Atmosphère. The game's own code is recompiled ahead of time for the Switch's processor with
+[N64Recomp](https://github.com/N64Recomp/N64Recomp), and drawn by [GLideN64](https://github.com/gonetz/GLideN64) on OpenGL.
+It is not an emulator.
+
+> **No game data is included**, here or in any build: no ROM, no textures, no sound. You need your own dump of the USA
+> cartridge. This project has no connection with Nintendo, Electronic Arts, Paradigm or Volkswagen.
+
+## What it does
+
+* Races, the flight over the track, results, replays and the intro in 16:9, with the HUD at the screen's edges
+* Four resolutions, from the N64's 320x240 up to 1280x960, changed while playing
+* Anti-aliasing, and a longer view than the original's
+* Optional HD textures (4x), which you make on a PC from your own ROM
+* Joy-Cons, Pro Controller, Nintendo's N64 controller and up to four players, each with their own controls; steering by tilting the controller, free
+  button mapping, and the right stick to look around or as four more buttons
+* Vibration where the N64 game used the Rumble Pak
+* A menu of its own, on − and +: vibration for each player, anti-aliasing, HD textures, close the game
+* Saves in the same Controller Pak format as the PC port
+
+**Status, version 0.6.0:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
+0.6.0 was checked on Linux with the port's host test, not yet on a console; that includes the N64 controller's vibration.
+
+## Documentation
+
+| | |
+|---|---|
+| [Playing](port/switch/README-SWITCH.md) | installation, controls, settings, HD textures, what to do when something goes wrong |
+| [Building](BUILDING.md) | from your ROM to the `.nro` |
+| [Engineering notes](port/switch/PORT-NOTES.md) | how the port works, version by version, with the measurements |
+| [Host test](port/switch/hosttest/README.md) | runs the same code on Linux without a console |
+| [Technical reference](docs/technical/README.md) | the game, its engine, the recompilation and the runtime |
+
+## Where it comes from
+
+This repository has only what the Switch build needs. It continues the PC port
+[beetle-adventure-racing-recomp](https://github.com/danielgomesvieira2000/beetle-adventure-racing-recomp) (at commit `6497e67`),
+which has the PC version, its launcher and the rest of the working notes. The Switch platform layer, the renderer's changes and the parts of
+`src/`, `scripts/` and `lib/N64ModernRuntime` that serve them were added here.
+
+## Credits
+
+* **Daniel Gomes Vieira** ([@danielgomesvieira2000](https://github.com/danielgomesvieira2000)): the PC port this one is built on, with its
+  widescreen, draw distance and Controller Pak work
+* **Bryan Kruman** ([@bryankruman](https://github.com/bryankruman)): the original BeetleRecomp and
+  [BeetleDecomp](https://github.com/bryankruman/BeetleDecomp)
+* **SynaMax** ([@synamaxmusic](https://github.com/synamaxmusic)) and **LLONSIT**:
+  [bar-decomp](https://github.com/synamaxmusic/bar-decomp) and its notes
+* **Wiseguy** ([@Mr-Wiseguy](https://github.com/Mr-Wiseguy)) and the contributors of N64Recomp and
+  [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRuntime)
+* **gonetz** and the contributors of GLideN64
+* **[DK64Recomp-NX](https://github.com/Trinalord777/DK64Recomp-NX)**: the Switch platform layer started from it
+* **devkitPro**, **switchbrew** (libnx) and the **Mesa** and nouveau developers
+* **[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)**: the tool that enlarges the HD textures
+
+## License
+
+[AGPL-3.0](COPYING), like the project it continues; libraries keep their own licenses
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Read the note on GLideN64's license there before you give a built `.nro` to anybody.

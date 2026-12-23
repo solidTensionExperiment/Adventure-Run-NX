@@ -1,0 +1,60 @@
+# --- Build output ---
+/build-cmake/
+/build-frontend/
+/build/
+/out/
+*.o
+*.obj
+
+# --- N64Recomp generated code (regenerated from the ELF; do not commit) ---
+/RecompiledFuncs/
+/RecompiledPatches/
+
+# --- Recompiler executables copied to repo root by scripts/setup ---
+/N64Recomp
+/N64Recomp.exe
+/RSPRecomp
+/RSPRecomp.exe
+
+# --- Game binary / decomp artifacts (NEVER commit a ROM or ELF) ---
+/elf/*.elf
+/elf/*.z64
+/elf/*.bin
+*.z64
+*.n64
+*.v64
+
+# --- Patches build artifacts ---
+/patches/patches.elf
+/patches/patches.bin
+/patches/patches.map
+/patches/*.o
+
+# --- Generated symbol tables (large; regenerate from the decomp) ---
+/syms/*.toml
+
+# --- IDE / OS ---
+/.vs/
+/.idea/
+/.cache/
+CMakeUserPresets.json
+*.user
+.DS_Store
+Thumbs.db
+.z64ref/
+
+# HUD/menu decomp grind staging (transient)
+.grind/
+# Release archives (scripts/package-release.ps1)
+/dist/
+
+# GLideN64 for the Switch build, cloned by scripts/build-switch.* at a pinned revision
+/lib/GLideN64/
+
+# Made from the game, and builds
+hd_textures.bin
+*.rgba
+*.pak
+*.keys
+*.nro
+__pycache__/
