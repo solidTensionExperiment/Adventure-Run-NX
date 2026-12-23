@@ -93,6 +93,8 @@ target_compile_definitions(GLideN64 PRIVATE MUPENPLUSAPI TXFILTER_LIB OS_LINUX E
 set_target_properties(GLideN64 PROPERTIES CXX_STANDARD 17)
 target_compile_options(GLideN64 PRIVATE -Wno-narrowing $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
 
+set_source_files_properties(${PORT}/platform/loading_tips.cpp PROPERTIES
+    COMPILE_DEFINITIONS "BAR_LOADING_ART=\"${PORT}/loading_art.png\"" OBJECT_DEPENDS ${PORT}/loading_art.png)
 add_executable(bar_hosttest
     ${ROOT}/src/game/config.cpp
     ${ROOT}/src/main/os_unimpl_stubs.cpp
@@ -115,6 +117,7 @@ add_executable(bar_hosttest
     ${ROOT}/rsp/aspMain.cpp
     ${PORT}/platform/main_switch.cpp
     ${PORT}/platform/disclaimer_switch.cpp
+    ${PORT}/platform/loading_tips.cpp
     ${PORT}/platform/game_font.cpp
     ${PORT}/platform/core_switch.cpp
     ${PORT}/platform/render_gliden64.cpp

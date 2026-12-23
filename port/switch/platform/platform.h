@@ -15,7 +15,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1.1";
+inline const char* const kPortVersion = "1.1.2";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -141,6 +141,18 @@ bool notice_begin();
 void draw_first_picture(const uint32_t* pixels);    // loading_screen.cpp
 bool notice_pending();
 const uint32_t* notice_picture();
+// The picture and the tips behind "Loading" (loading_tips.cpp). picture: on the gfx thread, 1280x720 RGBA, top row first;
+// `changed` when the rows from kPanelRow on are new since the last call; free, once the game draws. shown: the notice's button was
+// pressed. step: -1 or 1, another tip. skip: A or +, when everything is loaded. wait: from now on everything is loaded;
+// returns when the game may start.
+constexpr int kPictureWidth = 1280, kPictureHeight = 720, kPanelRow = 490;
+const uint32_t* loading_picture(bool* changed);
+void loading_picture_free();
+void loading_shown();
+void loading_step(int direction);
+void loading_skip();
+void loading_wait();
+bool loading_over();
 // Pin the race HUD to the side edges (GLideN64 patch, GraphicsDrawer.cpp). gliden64_glue.cpp.
 void set_gliden64_hud_anchor(bool on, bool battle, bool race43);
 // Animated 4:3 <-> 16:9: the picture t of the way to 16:9 (gliden64_glue.cpp).

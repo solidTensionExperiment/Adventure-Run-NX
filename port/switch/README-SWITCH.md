@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -34,8 +34,9 @@ text after a championship's save and brings the shaders that made Inferno Isle's
    Album, homebrew gets far less memory; that has not been tried, and `bar.log` says when it happens.
 4. Pick *Adventure Run NX*. A notice comes first (an unofficial port, no game data
    included); press A to continue. The game loads behind it: the shaders saved so far are compiled, about
-   14 s with the pre-made shader file (71 shaders), every start. Press A earlier and *Loading* with a yellow
-   bar shows the rest; otherwise the notice stays until you press A.
+   14 s with the pre-made shader file (71 shaders), every start. Then comes a picture of the game with
+   *Loading*, a yellow bar and tips on what this port does differently: left and right turn them over, otherwise they change by themselves. Once everything is loaded it
+   stays a few seconds more, or until you press A.
 
 The first start checks the ROM and keeps a byteswapped copy as `bar.n64.us.z64`; after that your
 original file can be deleted. The first races stutter while GLideN64 compiles its shaders; they are

@@ -88,6 +88,9 @@ the frames rather than trusting the seconds.
 | `BAR_DBG_DRAWS=1` | logs the order of one display list in 30: 3D, flat, fill, rect, depth-rect with their counts |
 | `BAR_HOSTTEST_NOTICE` | file that receives the start-up notice as a PPM |
 | `BAR_HOSTTEST_NOTICE_WAIT=1` | the notice waits for A or + from the input script, as on the console; unset, the game starts by itself |
+| `BAR_HOSTTEST_TIP=<n>`, `BAR_HOSTTEST_TIPS_STAY_MS=<ms>` | the first tip behind *Loading* (0 to 13), and how long that picture stays after the notice (with `BAR_HOSTTEST_NOTICE_WAIT=1`) |
+| `BAR_DBG_SCENE=<folder>`, `BAR_DBG_SCENE_EVERY=<s>` | writes the finished 3D scene, without the HUD and at the resolution it is drawn in, as `scene_<time>.ppm` |
+| `BAR_HOSTTEST_CAMERA` | `<seconds each>;<yaw>:<pitch>:<distance>;...`: the race camera at other places around the car, angles in radians added to the game's, distance 0 = the game's |
 | `BAR_DBG_RECT=<row>` | GLideN64 (patch) logs every distinct texture rectangle over this row (0 to 239) of the N64's picture, with its tile |
 | `BAR_RUMBLE_TRACE=1` | the game's motor writes and the modelled strength, once a second, and each landing on the wheels; `[hosttest] vibration:` and `N64 motor` lines say what the controllers were sent |
 | `BAR_KEEP_OVERSCAN_INSET=1` | leaves BAR's CRT margin in place (the overscan hooks off) |

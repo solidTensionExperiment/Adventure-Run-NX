@@ -110,6 +110,9 @@ set_target_properties(GLideN64 PROPERTIES CXX_STANDARD 17)
 target_compile_options(GLideN64 PRIVATE -Wno-narrowing $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
 
 # ---- The executable -------------------------------------------------------------------------------
+# The picture behind "Loading" is part of the program.
+set_source_files_properties(platform/loading_tips.cpp PROPERTIES
+    COMPILE_DEFINITIONS "BAR_LOADING_ART=\"${CMAKE_CURRENT_SOURCE_DIR}/loading_art.png\"" OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/loading_art.png)
 add_executable(BeetleAdventureRacing
     # Shared with the PC build: game hooks, overlay registration, the audio microcode.
     ${ROOT}/src/game/config.cpp
@@ -134,6 +137,7 @@ add_executable(BeetleAdventureRacing
     # The Switch platform layer.
     platform/main_switch.cpp
     platform/disclaimer_switch.cpp
+    platform/loading_tips.cpp
     platform/game_font.cpp
     platform/core_switch.cpp
     platform/render_gliden64.cpp
@@ -187,7 +191,7 @@ nx_generate_nacp(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/BeetleAdventureRacing.nacp
     NAME "Adventure Run NX"
     AUTHOR "beetle-adventure-racing-recomp"
-    VERSION "1.0"
+    VERSION "1.1.2"
 )
 nx_create_nro(BeetleAdventureRacing_nro
     TARGET BeetleAdventureRacing

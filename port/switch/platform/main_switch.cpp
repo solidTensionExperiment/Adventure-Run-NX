@@ -483,7 +483,8 @@ int main(int argc, char** argv) {
     // up after 10 s, and compiling the stored shaders takes 14 s on the console, so every launch that
     // found them was black (console logs of 2026-12-20). A renderer that fails to start ends the
     // process by itself (init_events throws).
-    // Then the notice: loading goes on behind it, and the game waits for its button.
+    // Then the notice: loading goes on behind it, and the game waits for its button. Then the picture with the tips, which
+    // stays a few seconds even when nothing is left to load (loading_tips.cpp).
     std::thread([] {
         while (!bar::nx::vi_ticked()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -494,6 +495,7 @@ int main(int argc, char** argv) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
         }
+        bar::nx::loading_wait();
         step("starting the game");
         recomp::start_game(kGameId, "");
     }).detach();

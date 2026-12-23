@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "Combiner.h"
 #include "Config.h"
@@ -192,6 +193,42 @@ namespace {
                                         std::max(r.right, now.right), std::max(r.bottom, now.bottom)};
     }
 
+    // BAR_DBG_SCENE=<folder>: the finished 3D scene without the 2D layer, at the resolution it is drawn in, as a PPM
+    // every BAR_DBG_SCENE_EVERY seconds (1). The start-up picture was made from these (scripts/make-loading-art.py).
+    void dump_scene(const FrameBuffer& buffer) {
+        static const char* const folder = std::getenv("BAR_DBG_SCENE");
+        if (folder == nullptr) {
+            return;
+        }
+        static const char* const every = std::getenv("BAR_DBG_SCENE_EVERY");
+        static const auto start = std::chrono::steady_clock::now();
+        static double next = 0.0;
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (now < next) {
+            return;
+        }
+        next = now + (every != nullptr ? std::atof(every) : 1.0);
+        const int width = buffer.m_pTexture->width, height = buffer.m_pTexture->height;
+        std::vector<uint8_t> pixels((size_t)width * height * 4);
+        GLint read = 0, alignment = 4;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(buffer.m_FBO));
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read));
+        char name[64];
+        std::snprintf(name, sizeof(name), "/scene_%07.2f.ppm", now);
+        if (std::FILE* file = std::fopen((std::string(folder) + name).c_str(), "wb")) {
+            std::fprintf(file, "P6\n%d %d\n255\n", width, height);
+            for (size_t i = 0; i < (size_t)width * height; i++) {
+                std::fwrite(&pixels[i * 4], 1, 3, file);
+            }
+            std::fclose(file);
+        }
+    }
+
     void run_passes() {
         const FrameBuffer* buffer = frameBufferList().getCurrent();
         if (buffer == nullptr || buffer->m_isDepthBuffer || buffer->m_startAddress != g_scene.address ||
@@ -221,6 +258,7 @@ namespace {
         if (g_antialias) {
             bar::nx::anti_alias(*buffer, r, g_scene.over_2d);
         }
+        dump_scene(*buffer);
     }
 
     // BAR_DBG_DRAWS=1.

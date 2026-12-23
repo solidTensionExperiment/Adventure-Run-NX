@@ -23,6 +23,7 @@ the switch that re-derives it, keep negative results, mark inference as inferenc
 | `disclaimer_switch.cpp` | the start-up notice (unofficial port, no game data, A to continue), up while the game loads |
 | `game_font.cpp` | the game's menu font, read from the user's ROM, for the notice and *Loading* |
 | `loading_screen.cpp` | compiled into the GLideN64 library: the notice while it waits, then *Loading* and its progress bar |
+| `loading_tips.cpp`, `../loading_art.png` | the picture and the tips behind *Loading* |
 | `render_gliden64.cpp` | `ultramodern::renderer::RendererContext` on GLideN64's plugin API |
 | `core_switch.cpp` | the mupen64plus core GLideN64 expects: in-memory config, video extension over SDL2 |
 | `gliden64_glue.cpp` | compiled into the GLideN64 library: saves its shader cache on demand, and finds the end of a frame's 3D scene for the two passes below |
@@ -791,6 +792,19 @@ one and the button. The host has no HOME menu or display driver: the console has
 
 Host run `tc` (loading made 4 s longer, A after 12 s): loaded at 4 s, the notice still up, the game starts with
 the button. `uc` (A after 1 s): *Loading* and its bar for the rest.
+
+## The picture and the tips while loading (1.1.2)
+
+After the notice *Loading* stands on a full-screen picture with 14 tips on what the port does differently from the N64's game (`loading_tips.cpp`, English and
+Portuguese, in the game's font). They change every 8 s until left or right (D-pad or left stick, the N64 controller too) is pressed, then only by hand. The first one
+depends on the clock, so that it is not the same at every start. When the shaders were ready behind the notice there would be nothing to see: the picture
+stays until 8 s after the notice or the last left or right, and A or + starts at once (*Press A to play*). While shaders compile, a press shows with the next one, about 190 ms.
+
+The picture is a scene of the port itself, Coventry Cove's start at 8x with the HD textures, without the HUD: `BAR_DBG_SCENE` writes the finished 3D scene before the 2D
+layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `scripts/make-loading-art.py` only crops and grades it (light, contrast, colour). It is in the `.nro`, about 1.1 MB.
+
+Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
+(`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
 
 ## The line of dots in the pictures (0.5.6)
 

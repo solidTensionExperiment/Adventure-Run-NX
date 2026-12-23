@@ -1,4 +1,4 @@
-// platform/loading_screen.cpp - "Loading", in the game's font, over a progress bar.
+// platform/loading_screen.cpp - "Loading" and its progress bar, on a picture of the game with tips (loading_tips.cpp).
 //
 // The start-up notice comes first (disclaimer_switch.cpp), in the same place: while it waits for its
 // button, its picture is drawn instead of the bar, and loading goes on behind it.
@@ -8,19 +8,16 @@
 // (DisplayLoadProgress.cpp, patch), and then on the black frames the game shows while it starts, called
 // from the buffer swap (core_switch.cpp).
 //
-// The letters are drawn by the CPU once (game_font.cpp) and copied to the window with a blit, so nothing
+// Picture and letters are put together by the CPU (loading_tips.cpp) and copied to the window with a blit, so nothing
 // here needs a shader. Cleared with glClear: on Mesa (host test, 2026-12-20) glClearBufferfv left the
 // window's framebuffer unchanged.
 #include <algorithm>
 #include <cstdint>
-#include <vector>
 
 #include <EGL/egl.h>
 
 #include "DisplayWindow.h"
 #include "Graphics/OpenGLContext/GLFunctions.h"
-#include "game_font.h"
-#include "language.h"
 
 namespace bar::nx {
 void draw_loading(float percent);
@@ -29,64 +26,48 @@ void draw_first_picture(const uint32_t* pixels);
 void loading_done();
 uint32_t gl_bound_texture();        // gl_batch.cpp
 const uint32_t* notice_picture();   // 1280x720, null once its button was pressed
+constexpr int kPictureWidth = 1280, kPictureHeight = 720, kPanelRow = 490;     // platform.h, as the next two
+const uint32_t* loading_picture(bool* changed);
+void loading_picture_free();
 }
 
 namespace {
     bool g_done = false;
     float g_percent = 0.0f;
-    GLuint g_text = 0, g_text_source = 0;
-    int g_width = 0, g_height = 0;
 
-    void make_text(int screen_height) {
-        const bar::nx::GameFont& font = bar::nx::game_font();
-        if (g_text != 0 || !font.loaded()) {
-            return;
-        }
-        const float size = (float)screen_height * 0.045f;
-        g_width = (int)(font.width(bar::nx::in_language("Loading", "Carregando"), size) + size);
-        g_height = (int)(size * 2.0f);
-        std::vector<uint32_t> pixels((size_t)g_width * g_height, 0xFF000000u);
-        font.draw(pixels.data(), g_width, g_height, g_width, size * 0.5f, size * 0.25f, size, 0xFF1FC7FAu, bar::nx::in_language("Loading", "Carregando"));
-        const uint32_t bound = bar::nx::gl_bound_texture();
-        GLint alignment = 4;
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
-        glGenTextures(1, &g_text);
-        glBindTexture(GL_TEXTURE_2D, g_text);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, g_width, g_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-        glBindTexture(GL_TEXTURE_2D, bound);
-        glGenFramebuffers(1, &g_text_source);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, g_text_source);
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_text, 0);
-    }
+    // One of the two pictures as a texture. `from_row`: the rows from there on are new.
+    struct Picture {
+        GLuint texture = 0, source = 0;
 
-    // The notice over the whole window.
-    void draw_notice_picture(const uint32_t* pixels, int width, int height) {
-        constexpr int kWidth = 1280, kHeight = 720;
-        static GLuint texture = 0, source = 0;
-        if (texture == 0) {
-            const uint32_t bound = bar::nx::gl_bound_texture();
-            GLint alignment = 4;
-            glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
-            glGenTextures(1, &texture);
-            glBindTexture(GL_TEXTURE_2D, texture);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kWidth, kHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-            glBindTexture(GL_TEXTURE_2D, bound);
-            glGenFramebuffers(1, &source);
+        void draw(const uint32_t* pixels, int from_row, int width, int height) {
+            constexpr int kWidth = bar::nx::kPictureWidth, kHeight = bar::nx::kPictureHeight;
+            if (texture == 0 || from_row < kHeight) {
+                const uint32_t bound = bar::nx::gl_bound_texture();
+                GLint alignment = 4;
+                glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+                if (texture == 0) {
+                    glGenTextures(1, &texture);
+                    glBindTexture(GL_TEXTURE_2D, texture);
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kWidth, kHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glGenFramebuffers(1, &source);
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+                    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+                } else {
+                    glBindTexture(GL_TEXTURE_2D, texture);
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, from_row, kWidth, kHeight - from_row, GL_RGBA, GL_UNSIGNED_BYTE,
+                                    pixels + (size_t)from_row * kWidth);
+                }
+                glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+                glBindTexture(GL_TEXTURE_2D, bound);
+            }
+            glDisable(GL_SCISSOR_TEST);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            glBlitFramebuffer(0, 0, kWidth, kHeight, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         }
-        glDisable(GL_SCISSOR_TEST);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
-        glBlitFramebuffer(0, 0, kWidth, kHeight, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    }
+    } g_notice, g_loading;
 
     void clear_rect(int x, int y, int w, int h, float r, float g, float b) {
         glScissor(x, y, w, h);
@@ -94,26 +75,18 @@ namespace {
         glClear(GL_COLOR_BUFFER_BIT);
     }
 
-    // "Loading" and the bar, on black.
+    // The picture with the tips, and the bar to the right of "Loading".
     void draw_bar(float percent, int width, int height) {
-        make_text(height);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        bool changed = false;
+        const uint32_t* pixels = bar::nx::loading_picture(&changed);
+        g_loading.draw(pixels, changed ? bar::nx::kPanelRow : bar::nx::kPictureHeight, width, height);
         glEnable(GL_SCISSOR_TEST);
-        clear_rect(0, 0, width, height, 0.0f, 0.0f, 0.0f);
-        const int bar_width = width * 2 / 5, bar_height = height / 60 + 4;
-        const int x = (width - bar_width) / 2, y = height * 2 / 5;
-        clear_rect(x - 2, y - 2, bar_width + 4, bar_height + 4, 0.45f, 0.45f, 0.45f);
-        clear_rect(x, y, bar_width, bar_height, 0.0f, 0.0f, 0.0f);
+        const int x = width * 380 / 1280, bar_width = width * (1280 - 72) / 1280 - x, bar_height = height / 90;
+        const int y = height * (720 - 690) / 720;       // the window's row 0 is at the bottom
+        clear_rect(x, y, bar_width, bar_height, 0.30f, 0.30f, 0.32f);
         const int filled = (int)((float)bar_width * percent / 100.0f);
         if (filled > 0) {
             clear_rect(x, y, filled, bar_height, 0.98f, 0.78f, 0.12f);
-        }
-        if (g_text != 0) {
-            // The window's row 0 is at the bottom, the text's at the top.
-            const int left = (width - g_width) / 2, bottom = y + bar_height + height / 60;
-            glDisable(GL_SCISSOR_TEST);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, g_text_source);
-            glBlitFramebuffer(0, 0, g_width, g_height, left, bottom + g_height, left + g_width, bottom, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         }
     }
 }
@@ -169,7 +142,7 @@ void bar::nx::draw_loading(float percent) {
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     if (const uint32_t* notice = notice_picture()) {
-        draw_notice_picture(notice, width, height);
+        g_notice.draw(notice, bar::nx::kPictureHeight, width, height);
     } else {
         draw_bar(percent, width, height);
     }
@@ -192,5 +165,8 @@ bool bar::nx::loading_frame() {
 
 // The game draws: gliden64_glue.cpp, at the first thing that is not a fill.
 void bar::nx::loading_done() {
-    g_done = true;
+    if (!g_done) {
+        g_done = true;
+        loading_picture_free();
+    }
 }

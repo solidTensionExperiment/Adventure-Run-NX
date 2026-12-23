@@ -5,7 +5,7 @@
 //   * notice_begin(), first thing in main(), opens the window, draws it with OpenGL and starts a thread that waits for
 //     A or +;
 //   * from GLideN64's first progress message on, loading_screen.cpp draws the same picture in the same window, until the
-//     button is pressed; pressed earlier, "Loading" and its bar come with that first message;
+//     button is pressed; pressed earlier, "Loading" with its picture and tips (loading_tips.cpp) comes with that first message;
 //   * main_switch.cpp starts the game once everything is loaded and the button was pressed.
 // Until 0.5.7 the first picture was on a libnx framebuffer, which had to be closed before EGL could have the window: the
 // screen went black until GLideN64 drew, a flash a second after the start.
@@ -100,15 +100,31 @@ namespace {
     std::vector<uint32_t> g_picture;        // written before g_pending is set, then only read
     std::atomic<bool> g_pending{false};
 
-    // A or +, pressed after this started: the A that chose the game in hbmenu may still be held.
+    // A or +, pressed after this started: the A that chose the game in hbmenu may still be held. After the notice, left and
+    // right too, by D-pad or stick, for the tips.
     struct Button {
         PadState pad;
         u64 held = ~0ull;
+        int side = 0, turned = 0;       // -1 left, 1 right: held, and pressed since the last look
         Button() { padInitializeAny(&pad); }
         bool pressed() {
             padUpdate(&pad);
-            const u64 now = padGetButtons(&pad), down = now & ~held;
+            u64 now = padGetButtons(&pad);
+            s32 x = padGetStickPos(&pad, 0).x;
+            // libnx's pad does not know the N64 controller (input_switch.cpp).
+            for (int id = 0; id < 4; id++) {
+                HidNpadFullKeyState state{};
+                if ((hidGetNpadStyleSet((HidNpadIdType)id) & HidNpadStyleTag_NpadLagon) != 0 &&
+                    hidGetNpadStatesFullKey((HidNpadIdType)id, &state, 1) != 0) {
+                    now |= state.buttons;
+                    if (std::abs(state.analog_stick_l.x) > std::abs(x)) x = state.analog_stick_l.x;
+                }
+            }
+            const u64 down = now & ~held;
             held = now;
+            const int before = side;
+            side = (now & HidNpadButton_Left) != 0 || x < -18000 ? -1 : (now & HidNpadButton_Right) != 0 || x > 18000 ? 1 : 0;
+            turned = side != before ? side : 0;
             return (down & (HidNpadButton_A | HidNpadButton_Plus)) != 0;
         }
     };
@@ -130,7 +146,13 @@ namespace {
             while (!button.pressed()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(8));
             }
+            bar::nx::loading_shown();
             g_pending.store(false, std::memory_order_release);
+            while (!bar::nx::loading_over()) {
+                if (button.pressed()) bar::nx::loading_skip();
+                if (button.turned != 0) bar::nx::loading_step(button.turned);
+                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            }
         }).detach();
     }
 }
