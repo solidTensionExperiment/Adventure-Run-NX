@@ -65,6 +65,8 @@ the frames rather than trusting the seconds.
 | `BAR_DUMP_TEX=<folder>` | writes each new texture as raw RGBA8, `<key>_<w>x<h>_<edges>_<number in the ROM or -1>.rgba`; with an HD pack in use, only what the pack does not have |
 | `BAR_HD_DECODE=1` | unpacks the HD textures before OpenGL gets them: llvmpipe takes seconds per frame with BC7 |
 | `BAR_DBG_TEXTURE_NAMES=<n>` | skips that many of the driver's texture names at the start, so that they differ from GLideN64's as they do on the console after a while |
+| `BAR_DBG_SUN=1` | prints the sun's place and how much of it one sees |
+| `BAR_DBG_DT=1` | prints simulated against real time once in a while |
 | `BAR_NO_GL_BATCH=1` | every OpenGL call goes straight to the driver (`platform/gl_batch.cpp`) |
 | `BAR_HOSTTEST_AUDIO_OUT` | file that receives the audio stream (stereo s16 at the game's rate) |
 | `BAR_HOSTTEST_VSYNC_HZ` | makes each swap block until the next refresh of a display at this rate, as the console's vsynced swap does (try `59.94`); unset, swaps never block |

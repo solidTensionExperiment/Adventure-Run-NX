@@ -13,6 +13,8 @@
 // in the same plane. It gets the average of the two. Every other pixel is discarded, almost all after
 // a single depth read.
 //
+// Walls have the same cracks (Inferno Isle, console and host 2026-12-23: upright lines of sky in the rock): wall() below.
+//
 // The picture is read and written in one pass: only sky pixels are written and only the others are
 // read, which OpenGL allows with a texture barrier.
 #include <cstdio>
@@ -61,6 +63,35 @@ bool fill(ivec2 p, ivec2 a, ivec2 b) {
     return true;
 }
 
+// The same in a wall, where the depth need not fall towards the bottom: a gap one or two pixels wide along `d`, with
+// four pixels of something on both sides, which are equally far away. Fences and thin leaves have no four in a row.
+bool wall(ivec2 p, ivec2 d) {
+    int a = depth(p - d) < kSky ? 1 : 2, b = depth(p + d) < kSky ? 1 : 2;
+    if (a + b > 3) return false;
+    float za = depth(p - d * a), zb = depth(p + d * b);
+    if (za >= kSky || zb >= kSky || abs(za - zb) > 0.03 * (1.0 - max(za, zb))) return false;
+    for (int i = 1; i < 4; i++) {
+        if (depth(p - d * (a + i)) >= kSky || depth(p + d * (b + i)) >= kSky) return false;
+    }
+    int length = 1;                         // and it goes on as a line, which a hole between leaves does not
+    for (int way = -1; way <= 1; way += 2) {
+        ivec2 q = p, along = ivec2(-d.y, d.x) * way;
+        for (int i = 0; i < 5; i++) {
+            q += along;
+            if (depth(q) < kSky) {
+                if (depth(q - d) >= kSky) q -= d;
+                else if (depth(q + d) >= kSky) q += d;
+                else break;
+            }
+            length++;
+        }
+    }
+    if (length < 6) return false;
+    fragColor = vec4((texelFetch(uColor, p - d * a, 0).rgb + texelFetch(uColor, p + d * b, 0).rgb) * 0.5, 1.0);
+    if (uShow != 0) fragColor = vec4(0.0, 1.0, 1.0, 1.0);
+    return true;
+}
+
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     if (texelFetch(uDepth, p, 0).r < kSky) discard;
@@ -70,6 +101,7 @@ void main() {
         fill(p, ivec2(-1, -1), ivec2(1, 1)) || fill(p, ivec2(1, -1), ivec2(-1, 1)) ||
         fill(p, ivec2(0, -1), ivec2(0, 2)) || fill(p, ivec2(0, -2), ivec2(0, 1)) ||
         fill(p, ivec2(-1, 0), ivec2(2, 0)) || fill(p, ivec2(-2, 0), ivec2(1, 0))) return;
+    if (wall(p, ivec2(1, 0)) || wall(p, ivec2(0, 1)) || wall(p, ivec2(1, 1)) || wall(p, ivec2(1, -1))) return;
     discard;
 }
 )";

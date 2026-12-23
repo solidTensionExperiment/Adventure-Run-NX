@@ -89,7 +89,7 @@ list(APPEND GLIDEN64_SOURCES
     ${GLIDEN64_DIR}/Neon/RSP_LoadMatrixNeon.cpp
 )
 add_library(GLideN64 STATIC ${GLIDEN64_SOURCES} platform/gliden64_glue.cpp platform/crack_fill.cpp
-    platform/anti_alias.cpp
+    platform/anti_alias.cpp platform/sun_query.cpp
     platform/gl_batch.cpp
     platform/hd_pack.cpp
     platform/loading_screen.cpp
@@ -179,7 +179,7 @@ nx_generate_nacp(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/BeetleAdventureRacing.nacp
     NAME "Adventure Run NX"
     AUTHOR "beetle-adventure-racing-recomp"
-    VERSION "0.6.0"
+    VERSION "0.6.1"
 )
 nx_create_nro(BeetleAdventureRacing_nro
     TARGET BeetleAdventureRacing

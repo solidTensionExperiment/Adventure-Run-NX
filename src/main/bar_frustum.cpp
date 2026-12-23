@@ -454,6 +454,56 @@ extern "C" int bar_skip_margin_fill(uint8_t *rdram, recomp_context *ctx) {
     return (side || band) ? 1 : 0;
 }
 
+// The sun's glare. Rule T of scripts/fix-recompiled.sh; the Switch build only.
+//
+// func_glare_00400518 finds the sun's place on the screen, for the race's inset (x 22..297, y 16..223, y from the bottom).
+// The race fills the screen here (above), so the place is moved with it. func_glare_00400BA4 then counts how many of 25
+// pixels around it are sky in the depth buffer in RDRAM, where GLideN64 never writes it: every pixel looked like sky and
+// the sun shone through hills and in caves. The renderer counts them on the GPU instead (port/switch/platform/sun_query.cpp).
+#if defined(__SWITCH__)
+namespace bar::nx { float sun_visibility(bool on_screen, float x, float y); }
+extern "C" int32_t* section_addresses;
+
+namespace {
+constexpr int kGlareSection = 71, kSun = 0xDF0;     // +0x14 share seen, +0x18 x, +0x1C y, +0x20 s16: in front of the camera
+float floatAt(uint8_t *rdram, gpr at) {
+    const int32_t bits = MEM_W(0, at);
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+void setFloat(uint8_t *rdram, gpr at, float f) {
+    int32_t bits;
+    std::memcpy(&bits, &f, sizeof(bits));
+    MEM_W(0, at) = bits;
+}
+gpr sunAt(int offset) { return (gpr)(int32_t)(section_addresses[kGlareSection] + kSun + offset); }
+} // namespace
+
+extern "C" void bar_glare_position(uint8_t *rdram) {
+    if (!overscanSnapEnabled() || MEM_H(0, sunAt(0x20)) == 0) return;
+    setFloat(rdram, sunAt(0x18), (floatAt(rdram, sunAt(0x18)) - 22.5f) * (320.0f / 276.0f) + 0.5f);
+    setFloat(rdram, sunAt(0x1C), (floatAt(rdram, sunAt(0x1C)) - 16.5f) * (240.0f / 208.0f) + 0.5f);
+}
+
+// Returns nonzero: the game's own count is left out.
+extern "C" int bar_glare_visibility(uint8_t *rdram) {
+    const bool wanted = MEM_W(0x5D98, (gpr)(int32_t)0x80020000) != 0 && MEM_H(0, sunAt(0x20)) != 0;
+    const float x = floatAt(rdram, sunAt(0x18)), y = floatAt(rdram, sunAt(0x1C));
+    const float share = bar::nx::sun_visibility(wanted && x >= 0 && x < 320 && y >= 0 && y < 240, x, 240.0f - y);
+    if (wanted) setFloat(rdram, sunAt(0x14), share);
+    static const bool dbg = std::getenv("BAR_DBG_SUN") != nullptr;
+    static int calls = 0;
+    if (dbg && wanted && calls++ % 15 == 0) {
+        std::fprintf(stdout, "[sun] x %.0f y %.0f from the top, %.0f %% seen\n", x, 240.0f - y, share * 100.0f);
+    }
+    return 1;
+}
+#else
+extern "C" void bar_glare_position(uint8_t *) {}
+extern "C" int bar_glare_visibility(uint8_t *) { return 0; }
+#endif
+
 // How far away the cars keep their full model.
 //
 // Every moving object is drawn by func_uvdobj_rom_00401240, which asks the model for the level of detail at the

@@ -16,7 +16,8 @@ draws to the driver and closes a crash after a very long stall; on a console it 
 textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of its own (− and +), lets the right stick be used as
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
-port's menu; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; it was checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -221,7 +222,7 @@ ROM or anything extracted from it into the repository or a release.
 * The first race after an update can stutter a little while new shaders are compiled.
 * Every start compiles the saved shaders again, about 190 ms each on the console (14 s for the
   pre-made file); the driver does not keep compiled shaders between starts.
-* Split screen in 16:9 was looked at with 2 players in the host test, not with 3 or 4. Beetle Battle stays 4:3. While the
+* Split screen in 16:9 was looked at with 2 players in the host test. Beetle Battle was looked at with 2, 3 and 4, in one arena. While the
   game is paused the HUD returns to the middle 4:3.
 * The PC port's settings UI is not part of this build: what the port's menu does not have is in `settings.ini`.
 * Applet mode (launching from the Album) is untested.

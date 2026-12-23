@@ -392,6 +392,28 @@ extern "C" void __osSiRawStartDma_recomp(uint8_t* rdram, recomp_context* ctx) {
                 std::fflush(stdout);
             }
         }
+        // BAR_DBG_DT=1: once a second, the time the game has simulated (the sum of its frame time, +0x80, which it holds
+        // between +0x6FA0 and a constant) against the time that has passed.
+        static const bool traceDt = std::getenv("BAR_DBG_DT") != nullptr;
+        if (traceDt) {
+            static double simulated = 0.0, lowest = 1.0, highest = 0.0;
+            static int frames = 0;
+            static auto since = std::chrono::steady_clock::now();
+            union { int32_t i; float f; } dt, least;
+            dt.i = (int32_t)MEM_W(0x80, GS);
+            least.i = (int32_t)MEM_W(0x6FA0, GS);
+            simulated += dt.f;
+            lowest = std::min(lowest, (double)dt.f);
+            highest = std::max(highest, (double)dt.f);
+            frames++;
+            const double passed = std::chrono::duration<double>(std::chrono::steady_clock::now() - since).count();
+            if (passed >= 1.0) {
+                std::fprintf(stdout, "[dt] state=%d phase=%d frames=%.1f/s simulated/real=%.3f dt %.4f..%.4f least=%.4f\n", st, phase,
+                             frames / passed, simulated / passed, lowest, highest, least.f);
+                std::fflush(stdout);
+                simulated = 0.0; lowest = 1.0; highest = 0.0; frames = 0; since = std::chrono::steady_clock::now();
+            }
+        }
         // Phase 0 is also what the field still reads at the moment currentGameState becomes 5, before
         // the race has set it -- a stale value from before, over the film-roll wipe out of the Rumble
         // Pak prompt. So phase 0 only counts once this race has been seen setting up (phase 1 or 3),
@@ -427,7 +449,9 @@ extern "C" void __osSiRawStartDma_recomp(uint8_t* rdram, recomp_context* ctx) {
         for (int i = 0; (i < numPlayers) && (i < 4); i++) {
             humanRacing |= (MEM_BU(0X98 + i, GS) != 0);
         }
-        const bool driving = (st == 5) && sawSetup && ((phase == 0) || (phase == 3)) && (replay == 0) && humanRacing;
+        const bool battling = (st == 6) && humanRacing;       // a Beetle Battle has no phases and no replay
+        const bool driving = battling ||
+                             ((st == 5) && sawSetup && ((phase == 0) || (phase == 3)) && (replay == 0) && humanRacing);
         bar_rt64_set_hud_anchor(driving ? 1 : 0);
 #if defined(__SWITCH__)
         // 16:9 as well, everything else that shows a track. 1: the clips of the intro (state 2, the logos and
@@ -435,13 +459,16 @@ extern "C" void __osSiRawStartDma_recomp(uint8_t* rdram, recomp_context* ctx) {
         // Measured with BAR_HUD_TRACE, host test 2026-12-22. 2: all of state 5 from the moment the race sets
         // itself up: the flight over the track behind its name, the race, the camera around the car behind the
         // result, and the replay.
-        bar_nx_set_wide_scene(((st == 2) && (replay != 0)) || (st == 3) ? 1 : (st == 5) && sawSetup ? 2 : 0);
+        // A Beetle Battle, state 6, from the moment its cars are there.
+        static bool sawBattle = false;
+        sawBattle = (st == 6) && (sawBattle || battling);
+        bar_nx_set_wide_scene(((st == 2) && (replay != 0)) || (st == 3) ? 1 : ((st == 5) && sawSetup) || sawBattle ? 2 : 0);
 #endif
-        bar_controls_poll(rdram, (driving && (paused == 0)) ? 1 : 0);
+        bar_controls_poll(rdram, (driving && !battling && (paused == 0)) ? 1 : 0);
 #if defined(__SWITCH__)
         // State 6 is a Beetle Battle. It has no phases (raceState stays 0, no replay follows): the players' bytes at
         // +0x98 are set while they drive. Measured with BAR_HUD_TRACE, host test 2026-12-23.
-        bar_nx_set_battle(((st == 6) && humanRacing && (paused == 0)) ? 1 : 0);
+        bar_nx_set_battle((battling && (paused == 0)) ? 1 : 0);
 #endif
         bar_rt64_set_game_state((unsigned int)st);
         bar_rt64_set_hud_paused((paused != 0) ? 1 : 0);

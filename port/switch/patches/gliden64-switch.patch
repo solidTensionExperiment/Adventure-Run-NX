@@ -409,19 +409,21 @@ index abc302c..eb9b56e 100644
  	fv2Uniform uTexClamp[2];
  	fv2Uniform uTexWrapEn[2];
 diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp
-index 05f5892..beece62 100644
+index 05f5892..9a7a245 100644
 --- a/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp
 +++ b/src/Graphics/OpenGLContext/GLSL/glsl_CombinerProgramUniformFactoryCommon.cpp
-@@ -10,6 +10,8 @@
+@@ -10,6 +10,10 @@
  #include <RSP.h>
  #include <VI.h>
  
-+extern bool g_barHudAnchor; // BAR_NX_PORT, GraphicsDrawer.cpp
++extern bool g_barHudAnchor;
++extern f32 g_barOrthoOrigin;
++f32 barQuarterMiddle(); // BAR_NX_PORT, GraphicsDrawer.cpp
 +
  namespace {
  using namespace glsl;
  /*---------------UniformGroup-------------*/
-@@ -488,7 +490,15 @@ public:
+@@ -488,13 +492,24 @@ public:
  		const bool isOrthographicProjection = gSP.matrix.projection[3][2] == -1.f;
  		float adjustTrans[2] = { 0.0f, 0.0f };
  		float adjustScale[2] = { 1.0f, 1.0f };
@@ -434,10 +436,19 @@ index 05f5892..beece62 100644
 +			gSP.matrix.projection[3][3] == 1.f;
 +		if (dwnd().isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100) && barOrthoHud) {
 +			adjustScale[0] = dwnd().getAdjustScale();
++			adjustTrans[0] = g_barOrthoOrigin * (1.0f - adjustScale[0]);
 +		} else if (dwnd().isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100)) {
  			if (isOrthographicProjection) {
  				adjustScale[1] = 1.0f / dwnd().getAdjustScale();
  				adjustTrans[1] = static_cast<f32>(gDP.colorImage.width) * 3.0f / 4.0f * (1.0f - adjustScale[1]) / 2.0f;
+ 			} else {
+ 				adjustScale[0] = dwnd().getAdjustScale();
+ 				adjustTrans[0] = static_cast<f32>(gDP.colorImage.width) * (1.0f - adjustScale[0]) / 2.0f;
++				if (barQuarterMiddle() != 0.0f)
++					adjustTrans[0] = barQuarterMiddle() * (1.0f - adjustScale[0]);
+ 			}
+ 		}
+ 		uVTrans.set(gSP.viewport.vtrans[0], gSP.viewport.vtrans[1], _force);
 diff --git a/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp b/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp
 index ba67180..6c56cef 100644
 --- a/src/Graphics/OpenGLContext/GLSL/glsl_ShaderStorage.cpp
@@ -573,7 +584,7 @@ index c41c6a4..638824e 100644
  	parallelShaderCompile = Utils::isExtensionSupported(*this, "GL_ARB_parallel_shader_compile") ||
  		Utils::isExtensionSupported(*this, "GL_KHR_parallel_shader_compile");
 diff --git a/src/GraphicsDrawer.cpp b/src/GraphicsDrawer.cpp
-index 9f7796f..77ea524 100644
+index 9f7796f..524d8bc 100644
 --- a/src/GraphicsDrawer.cpp
 +++ b/src/GraphicsDrawer.cpp
 @@ -3,6 +3,7 @@
@@ -584,22 +595,40 @@ index 9f7796f..77ea524 100644
  #include "Platform.h"
  #include "Graphics/Context.h"
  #include "DisplayWindow.h"
-@@ -171,9 +172,12 @@ SPVertex & GraphicsDrawer::getCurrentDMAVertex()
+@@ -168,12 +169,29 @@ SPVertex & GraphicsDrawer::getCurrentDMAVertex()
+ 	return m_dmaVertices[m_dmaVerticesNum++];
+ }
+ 
++// BAR_NX_PORT: with 3 or 4 players each has a quarter of the screen. In 16:9 each quarter is 16:9 too: its scene is drawn
++// wider about the quarter's own middle, which this returns; 0 for any other viewport.
++f32 barQuarterMiddle()
++{
++	const f32 width = static_cast<f32>(gDP.colorImage.width), height = VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f;
++	if (gSP.viewport.width < width * 0.4f || gSP.viewport.width > width * 0.52f || gSP.viewport.height > height * 0.55f)
++		return 0.0f;
++	const f32 middle = gSP.viewport.x + gSP.viewport.width / 2.0f;
++	if (fabsf(middle - width / 4.0f) < width / 32.0f)
++		return width / 4.0f;
++	return fabsf(middle - width * 3.0f / 4.0f) < width / 32.0f ? width * 3.0f / 4.0f : 0.0f;
++}
++
  inline
  bool _needAdjustCoordinate(DisplayWindow & _wnd)
  {
+-	return _wnd.isAdjustScreen() &&
+-		gSP.viewport.width < gDP.colorImage.width &&
+-		u32(gSP.viewport.width + gSP.viewport.x * 2.0f) != gDP.colorImage.width &&
 +	// BAR_NX_PORT: a viewport within one pixel of the colour image's width counts as full width. Beetle
 +	// Adventure Racing clamps its viewport to width - 1 (319 of 320), and the exact test below then
 +	// squeezed the race's scissor into the middle 4:3 of a 16:9 frame, leaving the sides undrawn.
- 	return _wnd.isAdjustScreen() &&
--		gSP.viewport.width < gDP.colorImage.width &&
--		u32(gSP.viewport.width + gSP.viewport.x * 2.0f) != gDP.colorImage.width &&
++	// Nor is the scissor of a quarter of the screen, with 3 or 4 players: barQuarterMiddle() below.
++	return _wnd.isAdjustScreen() && barQuarterMiddle() == 0.0f &&
 +		gSP.viewport.width + 1.0f < gDP.colorImage.width &&
 +		fabsf(gSP.viewport.width + gSP.viewport.x * 2.0f - f32(gDP.colorImage.width)) > 1.0f &&
  		gDP.colorImage.width > VI.width * 98 / 100;
  }
  
-@@ -185,6 +189,96 @@ void _adjustScissorX(f32 & _X0, f32 & _X1, float _scale)
+@@ -185,6 +203,153 @@ void _adjustScissorX(f32 & _X0, f32 & _X1, float _scale)
  	_X1 = (_X1 - halfX) * _scale + halfX;
  }
  
@@ -610,6 +639,7 @@ index 9f7796f..77ea524 100644
 +// translation, not a stretch: x' = O + (x - O) * scale with O the left (0) or right (width) edge,
 +// where the stock adjust uses the centre.
 +bool g_barHudAnchor = false;
++bool g_barBattle = false;	// the race is a Beetle Battle
 +
 +// BAR_NX_PORT: called before each draw with what it is, so that the port can work on the finished 3D
 +// scene before the 2D layer goes over it (gliden64_glue.cpp).
@@ -621,17 +651,27 @@ index 9f7796f..77ea524 100644
 +// BAR_NX_PORT: true while the screen is split between two players: no scene of the last display list was as tall as the
 +// screen. There is no middle band then: each half has its HUD, and the map lies across both.
 +static bool s_barSplit = false;
++// The same between three or four: nor was any scene wider than half of it.
++static bool s_barQuarters = false;
++// And between three: the fourth quarter has no scene, the map lies in its middle.
++static bool s_barThree = false;
 +
 +static
 +void _barSeeScene()
 +{
 +	static u32 list = 0;
-+	static f32 tallest = 0.0f;
++	static f32 tallest = 0.0f, widest = 0.0f;
++	static bool fourth = false;
 +	if (list != g_barDisplayList) {
 +		list = g_barDisplayList;
 +		s_barSplit = tallest > 0.0f && tallest < (VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f) * 0.55f;
-+		tallest = 0.0f;
++		s_barQuarters = s_barSplit && widest < static_cast<f32>(gDP.colorImage.width) * 0.55f;
++		s_barThree = s_barQuarters && !fourth;
++		tallest = widest = 0.0f;
++		fourth = false;
 +	}
++	fourth |= gDP.scissor.ulx > static_cast<f32>(gDP.colorImage.width) * 0.45f && gDP.scissor.uly > 108.0f;
++	widest = std::max(widest, gDP.scissor.lrx - gDP.scissor.ulx);
 +	tallest = std::max(tallest, gDP.scissor.lry - gDP.scissor.uly);
 +}
 +
@@ -641,6 +681,21 @@ index 9f7796f..77ea524 100644
 +	const f32 width = static_cast<f32>(gDP.colorImage.width);
 +	if (!g_barHudAnchor)
 +		return width / 2.0f;
++	if (s_barQuarters) {
++		// The map lies over the middle of the screen; the rest belongs to a quarter: to its middle or its nearer side.
++		const f32 left = std::min(_ulx, _lrx), right = std::max(_ulx, _lrx), half = width / 2.0f;
++		if (s_barThree && left > half && (_uly + _lry) * 0.5f > 120.0f)
++			return width * 3.0f / 4.0f;
++		if (left < half - 2.0f && right > half + 2.0f)
++			return half;
++		// The cars' arrows on it.
++		if (fabsf((left + right) * 0.5f - half) < 32.0f && fabsf((_uly + _lry) * 0.5f - 120.0f) < 32.0f && right - left < 24.0f)
++			return half;
++		const f32 middle = (left + right) * 0.5f < half ? width / 4.0f : width * 3.0f / 4.0f;
++		if (left < middle + 2.0f && right > middle - 2.0f)
++			return middle;
++		return (left + right) * 0.5f < middle ? middle - width / 4.0f : middle + width / 4.0f;
++	}
 +	const f32 height = VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f;
 +	const f32 top = std::min(_uly, _lry), bottom = std::max(_uly, _lry);
 +	if (!s_barSplit && !(bottom <= height * 0.33f || top >= height * 0.60f))
@@ -688,15 +743,46 @@ index 9f7796f..77ea524 100644
 +		row.bottom = std::max(row.bottom, bottom);
 +	}
 +	const f32 middle = width / 2.0f;
-+	const bool message = row.left < middle + 2.0f && row.right > middle - 2.0f;
++	const bool message = !s_barQuarters && row.left < middle + 2.0f && row.right > middle - 2.0f;
 +	row.origin = message ? middle : _barRectOrigin(row.left, row.top, row.right, row.bottom);
 +	return row.origin;
++}
++
++// BAR_NX_PORT: the edge or middle that a layer drawn as flat geometry keeps its distance to (UViewportInfo). In a race
++// that is the speedometer's needle, on the left. In a Beetle Battle it is each car's energy and the cars' arrows
++// on the map, so there the place decides, as for a rectangle.
++f32 g_barOrthoOrigin = 0.0f;
++
++static
++void _barOrthoPlace(const SPVertex * _vertices, const u16 * _elements, u32 _num)
++{
++	f32 origin = 0.0f;
++	if (g_barHudAnchor && g_barBattle && gSP.matrix.projection[3][3] == 1.0f) {
++		f32 left = 1e6f, right = -1e6f, top = 1e6f, bottom = -1e6f;
++		for (u32 i = 0; i < _num; ++i) {
++			const SPVertex & v = _vertices[_elements[i]];
++			if (v.w == 0.0f)
++				continue;
++			const f32 x = v.x / v.w * gSP.viewport.vscale[0] + gSP.viewport.vtrans[0];
++			const f32 y = v.y / v.w * -gSP.viewport.vscale[1] + gSP.viewport.vtrans[1];
++			left = std::min(left, x);
++			right = std::max(right, x);
++			top = std::min(top, y);
++			bottom = std::max(bottom, y);
++		}
++		if (left <= right)
++			origin = _barRectOrigin(left, top, right, bottom);
++	}
++	if (origin != g_barOrthoOrigin) {
++		g_barOrthoOrigin = origin;
++		gSP.changed |= CHANGED_VIEWPORT;
++	}
 +}
 +
  inline
  s32 roundup(f32 _v, f32 _scale)
  {
-@@ -216,6 +310,7 @@ void GraphicsDrawer::updateScissor(FrameBuffer * _pBuffer) const
+@@ -216,6 +381,7 @@ void GraphicsDrawer::updateScissor(FrameBuffer * _pBuffer) const
  		SY1 *= 512.0f / SX1;
  	}
  
@@ -704,7 +790,7 @@ index 9f7796f..77ea524 100644
  	if (_needAdjustCoordinate(wnd))
  		_adjustScissorX(SX0, SX1, wnd.getAdjustScale());
  
-@@ -859,6 +954,11 @@ void GraphicsDrawer::drawTriangles()
+@@ -859,6 +1025,12 @@ void GraphicsDrawer::drawTriangles()
  		return;
  	}
  
@@ -712,11 +798,12 @@ index 9f7796f..77ea524 100644
 +	if (gSP.matrix.projection[3][3] == 0.0f)
 +		_barSeeScene();
 +	barBeforeDraw(gSP.matrix.projection[3][3] == 0.0f ? BAR_DRAW_SCENE : BAR_DRAW_FLAT);
++	_barOrthoPlace(triangles.vertices.data(), triangles.elements.data(), triangles.num);
 +#endif
  	_prepareDrawTriangle(DrawingState::Triangle);
  	Context::DrawTriangleParameters triParams;
  	triParams.mode = drawmode::TRIANGLES;
-@@ -1119,6 +1219,9 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
+@@ -1119,6 +1291,9 @@ void GraphicsDrawer::drawLine(u32 _v0, u32 _v1, float _width, u32 _flag)
  
  void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
  {
@@ -726,7 +813,7 @@ index 9f7796f..77ea524 100644
  	m_texrectDrawer.draw();
  	m_statistics.fillRects++;
  
-@@ -1167,8 +1270,15 @@ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
+@@ -1167,8 +1342,32 @@ void GraphicsDrawer::drawRect(int _ulx, int _uly, int _lrx, int _lry)
  	DisplayWindow & wnd = dwnd();
  	if (wnd.isAdjustScreen() && (gDP.colorImage.width > VI.width * 98 / 100) && (static_cast<u32>(_lrx - _ulx) < VI.width * 9 / 10)) {
  		const float scale = wnd.getAdjustScale();
@@ -734,17 +821,34 @@ index 9f7796f..77ea524 100644
 -		for (u32 i = 0; i < 4; ++i) {
 +		const float origin = _barRectOrigin(f32(_ulx), f32(_uly), f32(_lrx), f32(_lry)); // BAR_NX_PORT
 +		const float offsetx = origin * (1.0f - scale);
++		const f32 width4 = static_cast<f32>(gDP.colorImage.width);
 +		// BAR_NX_PORT: the line between two players' halves reaches from edge to edge.
 +		const bool line = g_barHudAnchor && s_barSplit && _lry - _uly <= 2 && static_cast<u32>(_lrx - _ulx) > VI.width * 8 / 10;
 +		if (line) {
 +			m_rect[0].x = m_rect[2].x = 0.0f;
 +			m_rect[1].x = m_rect[3].x = static_cast<f32>(gDP.colorImage.width);
 +		}
-+		for (u32 i = 0; i < 4 && !line; ++i) {
++		// With four pictures the sky behind each is a rectangle: it fills its quarter (the scissor cuts it there). The
++		// upright line between them reaches from top to bottom.
++		const f32 middle = width4 / 2.0f, right = f32(_lrx), left = f32(_ulx);
++		const bool sky = s_barQuarters && right - left > width4 * 0.38f && right - left < width4 * 0.52f && _lry - _uly > 60;
++		if (sky) {
++			m_rect[0].x = m_rect[2].x = (left + right) * 0.5f < middle ? 0.0f : middle;
++			m_rect[1].x = m_rect[3].x = (left + right) * 0.5f < middle ? middle : width4;
++			if (s_barThree && left > middle - 4.0f && _uly > 108) {
++				m_rect[0].y = m_rect[1].y = 120.0f;
++				m_rect[2].y = m_rect[3].y = 240.0f;
++			}
++		}
++		if (g_barHudAnchor && s_barQuarters && right - left < 5.0f && fabsf((left + right) * 0.5f - middle) < 4.0f && _lry - _uly > 160) {
++			m_rect[0].y = m_rect[1].y = 0.0f;
++			m_rect[2].y = m_rect[3].y = VI.height != 0 ? static_cast<f32>(VI.height) : 240.0f;
++		}
++		for (u32 i = 0; i < 4 && !line && !sky; ++i) {
  			m_rect[i].x *= scale;
  			m_rect[i].x += offsetx;
  		}
-@@ -1190,6 +1300,20 @@ static
+@@ -1190,6 +1389,20 @@ static
  bool texturedRectShadowMap(const GraphicsDrawer::TexturedRectParams &)
  {
  	FrameBuffer * pCurrentBuffer = frameBufferList().getCurrent();
@@ -765,7 +869,7 @@ index 9f7796f..77ea524 100644
  	if (pCurrentBuffer != nullptr) {
  		if (gDP.textureImage.size == 2 && gDP.textureImage.address >= gDP.depthImageAddress &&
  			gDP.textureImage.address < (gDP.depthImageAddress + gDP.colorImage.width*gDP.colorImage.width * 6 / 4)) {
-@@ -1332,6 +1456,11 @@ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _pa
+@@ -1332,6 +1545,11 @@ static bool(*texturedRectSpecial)(const GraphicsDrawer::TexturedRectParams & _pa
  
  void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
  {
@@ -777,7 +881,7 @@ index 9f7796f..77ea524 100644
  	gSP.changed &= ~CHANGED_GEOMETRYMODE; // Don't update cull mode
  	m_drawingState = DrawingState::TexRect;
  	m_statistics.texRects++;
-@@ -1380,6 +1509,26 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+@@ -1380,6 +1598,26 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
  		&& (cache.current[0] != nullptr)
  		//		&& (cache.current[0] == nullptr || cache.current[0]->format == G_IM_FMT_RGBA || cache.current[0]->format == G_IM_FMT_CI)
  		&& !bUseFbTexture && !bUseHdTexture);
@@ -804,7 +908,7 @@ index 9f7796f..77ea524 100644
  	const float Z = (gDP.otherMode.depthSource == G_ZS_PRIM) ? gDP.primDepth.z : 0.0f;
  	const float W = 1.0f;
  	const f32 ulx = _params.ulx;
-@@ -1508,7 +1657,8 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
+@@ -1508,7 +1746,8 @@ void GraphicsDrawer::drawTexturedRect(const TexturedRectParams & _params)
  		((gDP.colorImage.width > VI.width * 98 / 100) && (static_cast<u32>(_params.lrx - _params.ulx) < VI.width * 9 / 10))))
  	{
  		const float scale = wnd.getAdjustScale();

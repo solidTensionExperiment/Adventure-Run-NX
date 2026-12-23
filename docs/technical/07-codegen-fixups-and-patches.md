@@ -320,6 +320,18 @@ What each table is was read from the code, not from the decomp's sources: an *in
 [port's notes](../../port/switch/PORT-NOTES.md#setup-controller-for-four-players-060) agree with. The game's lists of the patterns (`gGameSettings + 0x7050`) and of the
 masks a race reads (`+0x6FC0`) have four entries already.
 
+#### Rule T — the sun's glare
+
+Marked `BAR GLARE:`, into `src/main/bar_frustum.cpp`; the Switch build only. At the top of `func_glare_00400BA4`, which counts how many of 25 pixels around the sun
+are still cleared (`>= 0xFFDD`) in the depth buffer in RDRAM and writes the share to `glare + 0xE04`: the share comes from the renderer, which does not write that
+buffer. At the return of `func_glare_00400518` (`0x81C006A8`), which finds the sun's place for a picture of 276x208 at (22, 16) (`+0xE08` x, `+0xE0C` y from the
+bottom, `+0xE10` in front of the camera): the place moves with the full screen.
+
+#### Rule U — no Rumble Pak page after a save
+
+Marked `BAR PAKS:`, at the top of `func_pause_0040423C`, into `src/main/bar_controller.cpp` (`bar_rumble_page`); the Switch build only. Points the page's three lines,
+`char*[3][language]` at `pause + 0x5CFC`, at an empty string. The function draws them, then the blinking *Press Start*.
+
 ---
 
 ## Part 2 — MIPS patches

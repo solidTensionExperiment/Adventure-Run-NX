@@ -126,7 +126,7 @@ void draw_first_picture(const uint32_t* pixels);    // loading_screen.cpp
 bool notice_pending();
 const uint32_t* notice_picture();
 // Pin the race HUD to the side edges (GLideN64 patch, GraphicsDrawer.cpp). gliden64_glue.cpp.
-void set_gliden64_hud_anchor(bool on);
+void set_gliden64_hud_anchor(bool on, bool battle);
 // Animated 4:3 <-> 16:9: the picture t of the way to 16:9 (gliden64_glue.cpp).
 void set_gliden64_blend(float t);
 // The same picture is presented again; the HD textures on or off (gliden64_glue.cpp).

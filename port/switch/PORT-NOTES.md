@@ -29,7 +29,7 @@ the switch that re-derives it, keep negative results, mark inference as inferenc
 | `gl_batch.cpp` | the same: joins draws, drops calls that change nothing and times the driver (*Draws in batches*) |
 | `hd_pack.cpp` | the same: the HD textures (*HD textures*) |
 | `log_switch.cpp` | `bar.log`, written to the card by the main thread only |
-| `crack_fill.cpp`, `anti_alias.cpp`, `scene_pass.h` | the same: the passes over the finished 3D scene |
+| `crack_fill.cpp`, `anti_alias.cpp`, `sun_query.cpp`, `scene_pass.h` | the same: the passes over the finished 3D scene, and how much of the sun one sees |
 | `input_switch.cpp` | libnx pads (Nintendo's N64 controller too) to N64 controllers, steering by tilt for the Wheel pattern, the right stick as buttons, and the Rumble Pak's motor on the controllers' vibration |
 | `port_menu.cpp`, `menu_overlay.cpp` | the port's menu, and the part of it compiled into the GLideN64 library that lays it over the picture (*The port's menu*) |
 | `pak_switch.cpp` | Controller Pak store and the stubs for the PC port's input and RT64 hooks |
@@ -1052,6 +1052,55 @@ letters from the menu font's outline, and `make-hd-textures.py` puts them togeth
 that, `SendVibrationValueInBool` (212, since 11.0.0; [switchbrew](https://switchbrew.org/wiki/HID_services)), which libnx 4 does not wrap: `send_motor()`. The strength
 becomes the share of the time it is on, in steps of 15 ms and never less than two of them. The log has the motor's type and hid's first answer; if hid refuses,
 amplitudes are sent as before. Host run `btb`: about 30 commands a second and half of the time on, in the grass. **Not verified on a console.**
+
+## The sun behind something (0.6.1)
+
+The glare and the lens flares shone in the cave of Inferno Isle and through hills. The game reads 25 pixels around the sun in the depth buffer in RDRAM
+(`func_glare_00400BA4`); GLideN64 keeps the depth on the GPU (`EnableCopyDepthToRDRAM=0`), so all 25 were always sky. `sun_query.cpp` counts them there
+with an occlusion query over the same 12x12 pixels once the scene is drawn, and the game gets the share one to three frames later; nothing waits. The sun's
+place was also computed for the inset picture, and is moved with the full one ([rule T](../../docs/technical/07-codegen-fixups-and-patches.md#rule-t--the-suns-glare)).
+`BAR_DBG_SUN=1` prints place and share. Host, Inferno Isle: 0 % and 100 % within the flight before the race (`in1`). **Not measured**: the cost on the console.
+
+## Cracks in walls (0.6.1)
+
+"Transparent" lines in Inferno Isle, more visible with the HD textures. Host run `ih`, player towed behind a rival: upright lines of sky, one pixel wide, in the
+rock beside the cave, where two pieces meet. They are the cracks of *The bluish lines on the ground*, but that filter only takes surfaces seen from above.
+`wall()` in `crack_fill.cpp` closes a gap of one or two pixels between two sides of four solid pixels each, equally far away within 3 %, that goes on
+as a line for 6 pixels (without this it filled holes in the leaves of Wicked Woods, run `il`); `BAR_CRACK_SHOW=1` paints
+these cyan. A few pixels between
+the tips of distant firs are still filled. **Not seen**: that crack itself being closed. It shows from few places, and the three later runs past the cave had none, painted or
+open. A refuted idea: the HD textures' cleared edges. The 29 textures with such an edge are signs, badges, fences and animals, none is rock.
+
+## Beetle Battle in 16:9 (0.6.1)
+
+Two players have the whole width, three and four a 16:9 quarter each. State 6 counts as a race from the moment its cars are there (`os_unimpl_stubs.cpp`).
+With quarters the view is widened about the middle of each (`barQuarterMiddle()`), not of the screen, the sky's rectangle fills its quarter, and what lies
+flat keeps to its quarter's nearer side; the map and the arrows on it stay in the middle of the screen or, with three players, of the empty quarter
+(`_barRectOrigin()`, `_barOrthoPlace()`). Host runs `bq2`, `bq3`, `bq4` (Airport). The other arenas were not looked at.
+
+## The page after the championship's save (0.6.1)
+
+"If Rumble Paks are to be used..." has a second copy in the module `pause`, drawn by `func_pause_0040423C` ([rule U](../../docs/technical/07-codegen-fixups-and-patches.md#rule-u--no-rumble-pak-page-after-a-save)).
+Its three lines are emptied, *Press Start* stays. Checked by putting the page into the pause menu's table (`pk1`); the championship itself was not played to there.
+
+## Is the car too fast? (0.6.1)
+
+No. The game multiplies by the measured length of a frame, held between 0.01 and 0.1 s (`gGameSettings + 0x80`). `BAR_DBG_DT=1` prints simulated against real time: 1.00
+at every rate tried. The same scripted drive at 60, 40, 30, 20 and 15 frames a second:
+
+| | |
+|---|---|
+| acceleration and top speed | the same at every rate |
+| hand brake straight on | the same distance |
+| hand brake while steering | stops within about 15 units at every rate; two runs at the same rate differ by as much. In the middle of the skid the speed falls slightly later at high rates |
+
+That last part is the game's own skid model at more steps than the N64's 20 to 30 a second (*inference*: no recording of an N64 was compared). Nothing was changed.
+
+## Hitches in Inferno Isle (0.6.1)
+
+Console log of 0.5.9: the first lap compiled 8 combiners the pre-made file did not have, 0.6 to 1.4 s each. The file now has 89 keys, the console's own. After
+that the race at Very High with anti-aliasing is limited by the GPU, 40 to 58 frames a second (`Clear` waits 5 to 14 ms). Not solved: a texture upload costs 1.3 to 1.7 ms in a
+race against 0.1 ms in the menus, once a frame for the minimap, two to four times without the HD textures.
 
 ## Pre-made shader cache
 

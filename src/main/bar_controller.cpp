@@ -631,6 +631,14 @@ extern "C" int bar_page_title(uint8_t* rdram) {
     return g_tables_ready && MEM_W(0, sel(kPage)) == 0xE ? 1 : 0;
 }
 
+// func_pause_0040423C draws the same request between two races of a championship, after the save: three lines, then the
+// blinking "Press Start". The module "pause" is read from the ROM each time, so its table is changed when it is used.
+extern "C" void bar_rumble_page(uint8_t* rdram) {
+    constexpr int kPauseSection = 128, kLines = 0x5CFC, kLastLine = 0x5270;     // char* [3][language]; "Controllers now."
+    const auto pause = [](int offset) { return (gpr)(int32_t)((uint32_t)section_addresses[kPauseSection] + (uint32_t)offset); };
+    for (int i = 0; i < 9; i++) MEM_W(i * 4, pause(kLines)) = (int32_t)pause(kLastLine + 16);      // its end: ""
+}
+
 // func_selection_00416FF4 (reads the settings from the Controller Pak), as it returns `loaded`.
 extern "C" void bar_controls_loaded(uint8_t* rdram, int loaded) {
     if (!g_tables_ready) {
@@ -1116,6 +1124,7 @@ extern "C" void bar_texture_loaded(uint8_t*, uint32_t) {}
 extern "C" void bar_title_digit(uint8_t*) {}
 extern "C" void bar_controls_loaded(uint8_t*, int) {}
 extern "C" int bar_page_title(uint8_t*) { return 0; }
+extern "C" void bar_rumble_page(uint8_t*) {}
 extern "C" int bar_pattern_step(uint8_t*, int pattern, int) { return pattern; }
 extern "C" void bar_pattern_chosen(uint8_t*, recomp_context*) {}
 extern "C" int bar_pad_label(uint8_t*, recomp_context*, unsigned) { return 0; }

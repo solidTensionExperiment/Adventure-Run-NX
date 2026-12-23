@@ -793,6 +793,53 @@ port_check '^        bar_texture_loaded(rdram, (uint32_t)ctx->r2);$' 1 "the titl
 port_check '^        bar_title_digit(rdram);$' 1 "the title's digit is drawn" "func_selection_00413FC4 ... L_83C14648:"
 port_check '^        if ((int32_t)ctx->r4 < 0) ctx->r4 = 0;$' 1 "a negative sound index" "func_snd_00400EA0"
 
+# (T) The sun's glare: src/main/bar_frustum.cpp (bar_glare_visibility, bar_glare_position). The game looks for the sun in
+# the depth buffer in RDRAM, which the Switch build's renderer does not write. One hook at the top of func_glare_00400BA4,
+# which counts the pixels, one at the end of func_glare_00400518, which finds the sun's place.
+for f in $(grep -lE -- 'RECOMP_FUNC void func_glare_(00400BA4|00400518)\(' "$RF"/*.c); do
+    if ! grep -q 'BAR GLARE:' "$f"; then
+        awk '
+            /^RECOMP_FUNC void / { seen = /func_glare_00400BA4\(/; place = /func_glare_00400518\(/ }
+            { print }
+            seen && /^    int c1cs = 0;/ {
+                print "    { /* BAR GLARE: seen (src/main/bar_frustum.cpp) */"
+                print "        extern int bar_glare_visibility(uint8_t*);"
+                print "        if (bar_glare_visibility(rdram)) return;"
+                print "    }"
+            }
+            place && /^    \/\/ 0x81C006A8: / {
+                print "    { /* BAR GLARE: place (src/main/bar_frustum.cpp) */"
+                print "        extern void bar_glare_position(uint8_t*);"
+                print "        bar_glare_position(rdram);"
+                print "    }"
+            }
+        ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    fi
+done
+require "$(count_in_funcs '^        if (bar_glare_visibility(rdram)) return;$')" 1 \
+    "the sun behind something" "func_glare_00400BA4 ... int c1cs = 0;"
+require "$(count_in_funcs '^        bar_glare_position(rdram);$')" 1 \
+    "the sun's place on a full screen" "func_glare_00400518 ... 0x81C006A8: jr \$ra"
+
+# (U) The championship's page after "Game data has been saved." asks for Rumble Paks too: the Switch build shows only its
+# "Press Start" (src/main/bar_controller.cpp, bar_rumble_page). One hook, top of func_pause_0040423C, which draws it.
+for f in $(grep -lF -- 'RECOMP_FUNC void func_pause_0040423C(' "$RF"/*.c); do
+    if ! grep -q 'BAR PAKS:' "$f"; then
+        awk '
+            /^RECOMP_FUNC void / { infn = /func_pause_0040423C\(/ }
+            { print }
+            infn && /^    int c1cs = 0;/ {
+                print "    { /* BAR PAKS: text (src/main/bar_controller.cpp) */"
+                print "        extern void bar_rumble_page(uint8_t*);"
+                print "        bar_rumble_page(rdram);"
+                print "    }"
+            }
+        ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    fi
+done
+require "$(count_in_funcs '^        bar_rumble_page(rdram);$')" 1 \
+    "no Rumble Pak text after saving" "func_pause_0040423C ... int c1cs = 0;"
+
 # ---------------------------------------------------------------------------------------------
 # Declare the hand-written runtime helpers in funcs.h. N64Recomp lists them in `ignored_funcs`, so
 # the generated .c files call them but never declare them; they are defined with

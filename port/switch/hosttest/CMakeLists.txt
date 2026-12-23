@@ -74,7 +74,7 @@ set_source_files_properties(${PORT}/platform/core_switch.cpp ${GLIDEN64_DIR}/mup
     PROPERTIES COMPILE_DEFINITIONS dlsym=bar_nx_dlsym)
 include(${PORT}/gliden64/sources.cmake)
 add_library(GLideN64 STATIC ${GLIDEN64_SOURCES} ${PORT}/platform/gliden64_glue.cpp ${PORT}/platform/crack_fill.cpp
-    ${PORT}/platform/anti_alias.cpp
+    ${PORT}/platform/anti_alias.cpp ${PORT}/platform/sun_query.cpp
     ${PORT}/platform/gl_batch.cpp
     ${PORT}/platform/hd_pack.cpp
     ${PORT}/platform/loading_screen.cpp
