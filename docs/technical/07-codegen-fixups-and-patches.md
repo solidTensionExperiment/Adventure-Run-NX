@@ -332,6 +332,12 @@ bottom, `+0xE10` in front of the camera): the place moves with the full screen.
 Marked `BAR PAKS:`, at the top of `func_pause_0040423C`, into `src/main/bar_controller.cpp` (`bar_rumble_page`); the Switch build only. Points the page's three lines,
 `char*[3][language]` at `pause + 0x5CFC`, at an empty string. The function draws them, then the blinking *Press Start*.
 
+#### Rule V — save states
+
+`bar_main_loop(rdram, ctx)` right after `L_8000079C:` in `func_80000450`, the top of the game's main loop, on every platform. The game's own thread is there
+between two frames in every screen, with nothing but the loop on its native stack. `src/main/bar_savestate.cpp` takes and puts back states there
+([05](05-runtime-host.md#save-states)). The hook goes after the label, where `$t0` has been loaded from either side.
+
 ---
 
 ## Part 2 — MIPS patches

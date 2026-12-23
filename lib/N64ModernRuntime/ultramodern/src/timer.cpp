@@ -1,3 +1,4 @@
+#include <atomic>
 #include <thread>
 #include <variant>
 #include <set>
@@ -15,6 +16,8 @@
 static std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
 // Offset of the duration since program start used to calculate the value for osGetTime. 
 static int64_t ostime_offset = 0;
+// What a loaded save state moved the counter by: the game's clocks go on from the moment it was saved at.
+static std::atomic<uint64_t> loaded_ticks{0};
 // Game speed multiplier (1 means no speedup)
 constexpr uint32_t speed_multiplier = 1;
 // N64 CPU counter ticks per millisecond
@@ -64,11 +67,19 @@ std::chrono::microseconds ticks_to_duration(uint64_t ticks) {
 }
 
 std::chrono::high_resolution_clock::time_point ticks_to_timepoint(uint64_t ticks) {
-    return start_time + ticks_to_duration(ticks);
+    return start_time + ticks_to_duration(ticks - loaded_ticks.load(std::memory_order_relaxed));
 }
 
 uint64_t time_now() {
-    return duration_to_ticks(std::chrono::high_resolution_clock::now() - start_time);
+    return duration_to_ticks(std::chrono::high_resolution_clock::now() - start_time) + loaded_ticks.load(std::memory_order_relaxed);
+}
+
+uint64_t ultramodern::counter_ticks() {
+    return time_now();
+}
+
+void ultramodern::set_counter_ticks(uint64_t ticks) {
+    loaded_ticks.fetch_add(ticks - time_now(), std::memory_order_relaxed);
 }
 
 void timer_thread(RDRAM_ARG1) {

@@ -32,6 +32,7 @@
 //
 // Addresses: "selection + 0x....." is the offset in the relocatable selection module, whose data
 // symbols the decomp calls D_selection_00400000 + offset; the others are fixed RDRAM.
+#include <cstring>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1105,7 +1106,29 @@ extern "C" void bar_controls_poll(uint8_t* rdram, int driving) {
     }
 }
 
+// Save states (bar_savestate.cpp): what is remembered here about the settings and tables in the N64's memory goes with
+// that memory. Returns its size; copies it out, or in, when `data` has that size.
+extern "C" uint32_t bar_controls_state(uint8_t* data, uint32_t size, int load) {
+    struct Part { void* data; size_t size; };
+    const Part parts[] = {{&g_tables_ready, sizeof(g_tables_ready)}, {g_tilt_hint, sizeof(g_tilt_hint)}, {g_pad, sizeof(g_pad)},
+                          {&g_loaded, sizeof(g_loaded)}, {g_indices_stale, sizeof(g_indices_stale)},
+                          {g_game_masks, sizeof(g_game_masks)}, {g_game_names, sizeof(g_game_names)},
+                          {g_custom_more, sizeof(g_custom_more)}, {bar_port_tables, sizeof(bar_port_tables)}};
+    size_t total = 0;
+    for (const Part& part : parts) total += part.size;
+    if (data != nullptr && size == total) {
+        for (const Part& part : parts) {
+            if (load != 0) std::memcpy(part.data, data, part.size);
+            else std::memcpy(data, part.data, part.size);
+            data += part.size;
+        }
+    }
+    return (uint32_t)total;
+}
+
 #else
+
+extern "C" uint32_t bar_controls_state(uint8_t*, uint32_t, int) { return 0; }
 
 // The game's own tables for two players, wherever the selection module is.
 extern "C" { int32_t bar_port_tables[3] = {}; }

@@ -18,6 +18,7 @@
 #include "ultramodern/events.hpp"
 #include "ultramodern/input.hpp"
 #include "ultramodern/renderer_context.hpp"
+#include <vector>
 #include "ultramodern/rsp.hpp"
 #include "ultramodern/threads.hpp"
 
@@ -25,6 +26,13 @@ struct UltraThreadContext {
     std::thread host_thread;
     moodycamel::LightweightSemaphore running;
     moodycamel::LightweightSemaphore initialized;
+    // For save states (savestate.cpp): the N64 thread this is, the registers its recompiled code runs on, and
+    // after a load the receive it is waiting in, which may be at another address now.
+    PTR(OSThread) self = NULLPTR;
+    void* registers = nullptr;
+    bool moved = false;
+    PTR(OSMesgQueue) moved_queue = NULLPTR;
+    PTR(OSMesg) moved_message = NULLPTR;
 };
 
 namespace ultramodern {
@@ -86,6 +94,33 @@ void run_next_thread_and_wait(RDRAM_ARG1);
 void resume_thread_and_wait(RDRAM_ARG OSThread* t);
 void schedule_running_thread(RDRAM_ARG PTR(OSThread) t);
 void cleanup_thread(UltraThreadContext* thread_context);
+
+// Save states (savestate.cpp). What the runtime keeps outside the N64's memory, as plain numbers.
+struct SavedVi {
+    uint32_t mode = 0, framebuffer = 0, mq = 0, msg = 0, state = 0, control = 0, retrace_count = 1;
+};
+struct SavedRuntime {
+    uint64_t ticks = 0;                     // of the N64's counter
+    uint32_t running_queue = 0;
+    uint32_t event_queue[4] = {}, event_message[4] = {};    // SP, DP, AI, SI
+    SavedVi vi[2];                          // the one shown, the next
+    uint32_t vi_regs[14] = {};
+};
+// All of these: from the running game thread, which is the only one that runs.
+std::vector<UltraThreadContext*> live_threads(RDRAM_ARG1);  // but this one
+bool messages_or_tasks_pending();                           // from outside the game, or a picture being drawn
+void save_runtime(RDRAM_ARG SavedRuntime& saved);
+void load_runtime(RDRAM_ARG const SavedRuntime& saved);
+// The pieces, each in the file that owns the state.
+void save_events(RDRAM_ARG SavedRuntime& saved);
+void load_events(RDRAM_ARG const SavedRuntime& saved);
+bool picture_pending();
+bool external_messages_pending();
+void drop_external_messages();
+uint64_t counter_ticks();
+void set_counter_ticks(uint64_t ticks);
+PTR(OSThread) running_queue_head();
+void set_running_queue_head(PTR(OSThread) head);
 struct thread_terminated : std::exception {};
 
 enum class ThreadPriority {

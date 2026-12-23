@@ -1053,6 +1053,33 @@ that, `SendVibrationValueInBool` (212, since 11.0.0; [switchbrew](https://switch
 becomes the share of the time it is on, in steps of 15 ms and never less than two of them. The log has the motor's type and hid's first answer; if hid refuses,
 amplitudes are sent as before. Host run `btb`: about 30 commands a second and half of the time on, in the grass. **Not verified on a console.**
 
+## Save states (0.7.0)
+
+How it works: [05, *Save states*](../../docs/technical/05-runtime-host.md#save-states). `state_slots.cpp` keeps four files in `states/`: a header with place, time and a 288x162 picture,
+then about 8.4 MB of state packed with zlib to about 1.9 MB. The menu stays up while the game runs on to where it can be taken, and once more for six frames after a load.
+Host, a race in Coventry Cove (`st1`): 33 ms until the game was quiet, 10 ms for the copy, 86 ms to pack and write, 24 ms to read, 11 ms to put back; the race clock went from 34.4 s to
+the 22.3 s it was saved at. Also: saved and loaded in all six tracks (`tk0` to `tk5`), two players (`sr2`), a Battle with two (`sb2`); loaded by a new process at the
+start-up logos (`ldA`) and in the main menu (`ldB`); three times in a row (`cu1`); and *New Track* after a load, which ends the moved audio thread and starts another (`cu2`). Not tried: three and four
+players, championship, a state from another version. **Not measured on a console**, where packing and the card take longer.
+
+First idea, refuted: waiting for the audio manager to wait for its next frame with the scheduler's command queue empty. It never happens: it has all but always queued the task for the next
+retrace and waits for that one to be done.
+
+`gGameSettings.currentTrack` in a race: 5 Coventry Cove, 6 Wicked Woods, 7 Mount Mayhem, 8 Sunset Sands, 9 Inferno Isle, 10 Metro Madness.
+
+## Shaders (0.7.0)
+
+`screen_filter.cpp`: one copy of the window and one draw, after the picture of a present is complete and before the port's menu goes over it. Off by default, and then nothing is copied.
+Lines and squares are those of 240 lines whatever the resolution; at 720 lines that is three pixels each. **Not measured**: the cost on the console.
+
+## Fences and trees of the HD textures at a distance (0.7.0)
+
+Console, 2026-12-23, Inferno Isle: "faults in the texture" of the fence on the wall, with the HD pack only. By the photograph the fence is texture 801 or 802 (pale poles, one
+broken; *inference*, the spot itself was not reached on the host). `levels()` in `make-hd-textures.py` made each smaller size of a texture with holes solid enough to cover the same share, by a
+factor between 0.5 and 4 on its alpha. Below 1 it made solid poles transparent: mean alpha 150, 119, 93, 156 over four sizes of texture 1081. And in the smallest sizes poles and wire
+are thinner than a pixel and only a haze is left (481 from 16x8 on). The factor is now never below 1, and a texture with holes ends at half the original's size (`CUT_LEVELS`): the N64 has no smaller
+sizes at all. The pack is as large as before. Host, the same state of Coventry Cove with both packs (`hb60`, `hb70`): the far part of the wooden fences on both sides, missing before, is there.
+
 ## The sun behind something (0.6.1)
 
 The glare and the lens flares shone in the cave of Inferno Isle and through hills. The game reads 25 pixels around the sun in the depth buffer in RDRAM

@@ -21,8 +21,8 @@ It is not an emulator.
 * A menu of its own, on − and +: vibration for each player, anti-aliasing, HD textures, close the game
 * Saves in the same Controller Pak format as the PC port
 
-**Status, version 0.6.1:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
-0.6.0 runs on a console too. 0.6.1 was checked on Linux with the port's host test, not yet on a console.
+**Status, version 0.7.0:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
+0.6.0 runs on a console too. So does 0.6.1. 0.7.0 adds save states, five screen shaders and clearer fences in the HD textures; it was checked on Linux with the port's host test, not yet on a console.
 
 ## Documentation
 

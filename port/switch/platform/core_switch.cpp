@@ -23,6 +23,7 @@
 
 #include "hd_pack.h"
 #include "platform.h"
+#include "platform_filters.h"
 #include "port_menu.h"
 
 namespace {
@@ -280,6 +281,8 @@ m64p_error nx_VidExt_GL_SwapBuffers(void) {
         lit_samples += lit > 0 ? 1 : 0;
     }
     bar::nx::gl_batch_flush();
+    bar::nx::take_menu_picture();
+    bar::nx::draw_screen_filter();
     bar::nx::draw_port_menu();
     SDL_GL_SwapWindow(bar::nx::window);
     // While the notice or "Loading" is up there is nothing else to do; later only where the game's pictures are cheap

@@ -157,6 +157,47 @@ ultramodern::renderer::ViRegs* ultramodern::renderer::get_vi_regs() {
     return &events_context.vi.update_screen_regs;
 }
 
+// Save states (savestate.cpp). A mode is saved as its place in the N64's memory; the dummies used before the game
+// starts are not in it and keep what is there now.
+void ultramodern::save_events(RDRAM_ARG SavedRuntime& saved) {
+    std::lock_guard lock{ events_context.message_mutex };
+    const auto event = [&](int i, const auto& e) { saved.event_queue[i] = (uint32_t)e.mq; saved.event_message[i] = (uint32_t)e.msg; };
+    event(0, events_context.sp);
+    event(1, events_context.dp);
+    event(2, events_context.ai);
+    event(3, events_context.si);
+    for (int i = 0; i < 2; i++) {
+        const ViState& from = i == 0 ? *events_context.vi.get_cur_state() : *events_context.vi.get_next_state();
+        const uint8_t* const mode = reinterpret_cast<const uint8_t*>(from.mode);
+        const bool in_memory = mode >= rdram && mode < rdram + 0x800000;
+        saved.vi[i] = { in_memory ? 0x80000000u + (uint32_t)(mode - rdram) : 0u, (uint32_t)from.framebuffer, (uint32_t)from.mq,
+                        (uint32_t)from.msg, from.state, from.control, (uint32_t)from.retrace_count };
+    }
+    static_assert(sizeof(events_context.vi.regs) <= sizeof(saved.vi_regs));
+    std::memcpy(saved.vi_regs, &events_context.vi.regs, sizeof(events_context.vi.regs));
+}
+
+void ultramodern::load_events(RDRAM_ARG const SavedRuntime& saved) {
+    std::lock_guard lock{ events_context.message_mutex };
+    const auto event = [&](int i, auto& e) { e.mq = (PTR(OSMesgQueue))saved.event_queue[i]; e.msg = (OSMesg)saved.event_message[i]; };
+    event(0, events_context.sp);
+    event(1, events_context.dp);
+    event(2, events_context.ai);
+    event(3, events_context.si);
+    for (int i = 0; i < 2; i++) {
+        ViState& to = i == 0 ? *events_context.vi.get_cur_state() : *events_context.vi.get_next_state();
+        const SavedVi& from = saved.vi[i];
+        if (from.mode != 0) to.mode = TO_PTR(OSViMode, (PTR(OSViMode))from.mode);
+        to.framebuffer = (PTR(void))from.framebuffer;
+        to.mq = (PTR(OSMesg))from.mq;
+        to.msg = (OSMesg)from.msg;
+        to.state = from.state;
+        to.control = from.control;
+        to.retrace_count = (int)from.retrace_count;
+    }
+    std::memcpy(&events_context.vi.regs, saved.vi_regs, sizeof(events_context.vi.regs));
+}
+
 extern "C" void osSetEventMesg(RDRAM_ARG OSEvent event_id, PTR(OSMesgQueue) mq_, OSMesg msg) {
     std::lock_guard lock{ events_context.message_mutex };
 
@@ -330,6 +371,11 @@ namespace ultramodern {
         }
     }
 
+    bool picture_pending() {
+        std::lock_guard lock{switch_dp_mutex};
+        return switch_dp_outstanding != 0;
+    }
+
     // Read by port/switch/platform/render_gliden64.cpp for its bar.log perf line.
     uint64_t dropped_dp_completions() {
         return switch_dp_dropped.load(std::memory_order_relaxed);
@@ -338,6 +384,8 @@ namespace ultramodern {
         return switch_vis_held.load(std::memory_order_relaxed);
     }
 }
+#else
+bool ultramodern::picture_pending() { return false; }
 #endif
 
 void vi_thread_func() {

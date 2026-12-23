@@ -37,6 +37,15 @@ void ultramodern::enqueue_external_message(PTR(OSMesgQueue) mq, OSMesg msg, bool
 
 bool do_send(RDRAM_ARG PTR(OSMesgQueue) mq_, OSMesg msg, bool jam, bool block);
 
+bool ultramodern::external_messages_pending() {
+    return external_messages.size_approx() != 0;
+}
+
+void ultramodern::drop_external_messages() {
+    QueuedMessage dropped;
+    while (external_messages.try_dequeue(dropped)) {}
+}
+
 void dequeue_external_messages(RDRAM_ARG1) {
     QueuedMessage to_send;
     std::vector<QueuedMessage> requeued_messages{};
@@ -140,7 +149,14 @@ bool do_recv(RDRAM_ARG PTR(OSMesgQueue) mq_, PTR(OSMesg) msg_, bool block) {
         while (MQ_IS_EMPTY(mq)) {
             debug_printf("[Message Queue] Thread %d is blocked on receive\n", TO_PTR(OSThread, ultramodern::this_thread())->id);
             ultramodern::thread_queue_insert(PASS_RDRAM GET_MEMBER(OSMesgQueue, mq_, blocked_on_recv), ultramodern::this_thread());
+            UltraThreadContext* const context = TO_PTR(OSThread, ultramodern::this_thread())->context;
             ultramodern::run_next_thread_and_wait(PASS_RDRAM1);
+            if (context->moved) {   // a save state was loaded: the receive it had been saved in
+                context->moved = false;
+                mq_ = context->moved_queue;
+                msg_ = context->moved_message;
+                mq = TO_PTR(OSMesgQueue, mq_);
+            }
         }
     }
 

@@ -2,6 +2,8 @@
 #include <thread>
 #include <cassert>
 #include <string>
+#include <mutex>
+#include <vector>
 
 #include "ultramodern/ultra64.h"
 #include "ultramodern/ultramodern.hpp"
@@ -176,6 +178,9 @@ void ultramodern::set_native_thread_priority(ThreadPriority pri) {}
 
 void wait_for_resumed(RDRAM_ARG UltraThreadContext* thread_context) {
     thread_context->running.wait();
+    if (thread_context->moved) {    // a save state was loaded: this thread may be at another address
+        thread_self = thread_context->self;
+    }
     // If this thread's context was replaced by another thread or deleted, destroy it again from its own context.
     // This will trigger thread cleanup instead.
     if (TO_PTR(OSThread, ultramodern::this_thread())->context != thread_context) {
@@ -210,11 +215,38 @@ void ultramodern::resume_thread_and_wait(RDRAM_ARG OSThread *t) {
     wait_for_resumed(PASS_RDRAM cur_context);
 }
 
+// The contexts of the game's threads that have not ended.
+static std::mutex threads_mutex;
+static std::vector<UltraThreadContext*> threads_now;
+
+static void note_thread(UltraThreadContext* context, PTR(OSThread) self) {
+    std::lock_guard lock{threads_mutex};
+    context->self = self;
+    threads_now.push_back(context);
+}
+
+static void forget_thread(UltraThreadContext* context) {
+    std::lock_guard lock{threads_mutex};
+    std::erase(threads_now, context);
+}
+
+std::vector<UltraThreadContext*> ultramodern::live_threads(RDRAM_ARG1) {
+    std::vector<UltraThreadContext*> threads;
+    std::lock_guard lock{threads_mutex};
+    for (UltraThreadContext* context : threads_now) {
+        // One that was destroyed but has not got to its end yet has lost its context.
+        if (context->self != thread_self && TO_PTR(OSThread, context->self)->context == context) threads.push_back(context);
+    }
+    return threads;
+}
+
 static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entrypoint, PTR(void) arg, UltraThreadContext* thread_context) {
     OSThread *self = TO_PTR(OSThread, self_);
     debug_printf("[Thread] Thread created: %d\n", self->id);
     thread_self = self_;
     is_game_thread = true;
+
+    note_thread(thread_context, self_);
 
     // Set the thread name
     ultramodern::set_native_thread_name(ultramodern::threads::get_game_thread_name(self));
@@ -244,6 +276,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
         debug_printf("[Thread] Thread destroyed before being started: %d\n", self->id);
     }
 
+    self = TO_PTR(OSThread, thread_self);   // a save state can have moved it
     // Check if the thread hasn't been destroyed or replaced. If so, then the thread terminated or destroyed itself,
     // so mark this thread as destroyed and run the next queued thread.
     if (self->context == thread_context) {
@@ -251,6 +284,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
         run_next_thread(PASS_RDRAM1);
     }
 
+    forget_thread(thread_context);
     // Dispose of this thread now that it's completed or terminated.
     ultramodern::cleanup_thread(thread_context);
 }

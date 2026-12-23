@@ -247,6 +247,33 @@ extern "C" void load_overlay_by_id(uint32_t id, uint32_t ram_addr) {
     }
 }
 
+// Save states: which section is where, as pairs of its index in the table and its address, in the order of loading.
+std::vector<int32_t> recomp::overlays::get_loaded_sections() {
+    std::vector<int32_t> loaded;
+    for (const LoadedSection& section : loaded_sections) {
+        loaded.push_back((int32_t)section.section_table_index);
+        loaded.push_back(section.loaded_ram_addr);
+    }
+    return loaded;
+}
+
+bool recomp::overlays::set_loaded_sections(const std::vector<int32_t>& loaded) {
+    for (size_t i = 0; i + 1 < loaded.size(); i += 2) {
+        if (loaded[i] < 0 || (size_t)loaded[i] >= sections_info.num_code_sections) return false;
+    }
+    for (const LoadedSection& old : loaded_sections) {
+        const SectionTableEntry& section = sections_info.code_sections[old.section_table_index];
+        for (size_t f = 0; f < section.num_funcs; f++) {
+            const auto entry = func_map.find(old.loaded_ram_addr + section.funcs[f].offset);
+            if (entry != func_map.end() && entry->second == section.funcs[f].func) func_map.erase(entry);
+        }
+        section_addresses[section.index] = section.ram_addr;
+    }
+    loaded_sections.clear();
+    for (size_t i = 0; i + 1 < loaded.size(); i += 2) load_overlay((size_t)loaded[i], loaded[i + 1]);
+    return true;
+}
+
 extern "C" void unload_overlays(int32_t ram_addr, uint32_t size) {
     for (auto it = loaded_sections.begin(); it != loaded_sections.end();) {
         const auto& section = sections_info.code_sections[it->section_table_index];

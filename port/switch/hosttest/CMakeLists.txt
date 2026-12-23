@@ -78,7 +78,8 @@ add_library(GLideN64 STATIC ${GLIDEN64_SOURCES} ${PORT}/platform/gliden64_glue.c
     ${PORT}/platform/gl_batch.cpp
     ${PORT}/platform/hd_pack.cpp
     ${PORT}/platform/loading_screen.cpp
-    ${PORT}/platform/menu_overlay.cpp)
+    ${PORT}/platform/menu_overlay.cpp
+    ${PORT}/platform/screen_filter.cpp)
 target_include_directories(GLideN64 PRIVATE
     ${GLIDEN64_DIR}
     ${GLIDEN64_DIR}/inc
@@ -101,6 +102,7 @@ add_executable(bar_hosttest
     ${ROOT}/src/main/bar_cheats.cpp
     ${ROOT}/src/main/bar_preempt.cpp
     ${ROOT}/src/main/bar_state_change.cpp
+    ${ROOT}/src/main/bar_savestate.cpp
     ${ROOT}/src/main/bar_controller.cpp
     ${ROOT}/src/main/bar_resolution.cpp
     ${ROOT}/src/main/bar_rumble.cpp
@@ -116,6 +118,7 @@ add_executable(bar_hosttest
     ${PORT}/platform/render_gliden64.cpp
     ${PORT}/platform/input_switch.cpp
     ${PORT}/platform/port_menu.cpp
+    ${PORT}/platform/state_slots.cpp
     ${PORT}/platform/audio_switch.cpp
     ${PORT}/platform/pak_switch.cpp
     ${PORT}/platform/clocks_switch.cpp

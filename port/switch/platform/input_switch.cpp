@@ -620,6 +620,7 @@ void bar::nx::input_poll() {
         for (int i = 0; i < 4; i++) players |= connected(i) ? 1u << i : 0u;
         bar::nx::port_menu_show(players, keys, now);
     }
+    bar::nx::port_menu_tick();
     const bool is_open = bar::nx::port_menu_open();
     for (int i = 0; i < 4; i++) {
         // The game gets nothing while the menu is there, nor what was still held when it closed.

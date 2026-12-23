@@ -93,7 +93,8 @@ add_library(GLideN64 STATIC ${GLIDEN64_SOURCES} platform/gliden64_glue.cpp platf
     platform/gl_batch.cpp
     platform/hd_pack.cpp
     platform/loading_screen.cpp
-    platform/menu_overlay.cpp)
+    platform/menu_overlay.cpp
+    platform/screen_filter.cpp)
 target_include_directories(GLideN64 PRIVATE
     ${GLIDEN64_DIR}
     ${GLIDEN64_DIR}/inc
@@ -119,6 +120,7 @@ add_executable(BeetleAdventureRacing
     ${ROOT}/src/main/bar_cheats.cpp
     ${ROOT}/src/main/bar_preempt.cpp
     ${ROOT}/src/main/bar_state_change.cpp
+    ${ROOT}/src/main/bar_savestate.cpp
     ${ROOT}/src/main/bar_controller.cpp
     ${ROOT}/src/main/bar_resolution.cpp
     ${ROOT}/src/main/bar_rumble.cpp
@@ -135,6 +137,7 @@ add_executable(BeetleAdventureRacing
     platform/render_gliden64.cpp
     platform/input_switch.cpp
     platform/port_menu.cpp
+    platform/state_slots.cpp
     platform/audio_switch.cpp
     platform/pak_switch.cpp
     platform/clocks_switch.cpp
@@ -153,6 +156,7 @@ target_include_directories(BeetleAdventureRacing PRIVATE
     ${ROOT}/lib/N64ModernRuntime/thirdparty/sse2neon
     ${GLIDEN64_DIR}/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/platform
+    ${DEVKITPRO}/portlibs/switch/include
 )
 target_compile_options(BeetleAdventureRacing PRIVATE -fno-strict-aliasing -fms-extensions)
 # libnx gives std::thread a 128 KiB stack and cannot detach threads: see platform/threads_switch.c.
@@ -179,7 +183,7 @@ nx_generate_nacp(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/BeetleAdventureRacing.nacp
     NAME "Adventure Run NX"
     AUTHOR "beetle-adventure-racing-recomp"
-    VERSION "0.6.1"
+    VERSION "0.7.0"
 )
 nx_create_nro(BeetleAdventureRacing_nro
     TARGET BeetleAdventureRacing

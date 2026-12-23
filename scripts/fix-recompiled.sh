@@ -840,6 +840,23 @@ done
 require "$(count_in_funcs '^        bar_rumble_page(rdram);$')" 1 \
     "no Rumble Pak text after saving" "func_pause_0040423C ... int c1cs = 0;"
 
+# (V) Save states (src/main/bar_savestate.cpp): the top of the game's main loop, func_80000450 at L_8000079C, is where
+# the game's own thread stands between two frames in every screen. Right after the label: $t0 and the saved registers
+# are loaded by then, and a state put back there brings its own.
+mainloop_hook='    { extern void bar_main_loop(uint8_t*, recomp_context*); bar_main_loop(rdram, ctx); }  // BAR FIX: save states (rule V)'
+for f in "$RF"/*.c; do
+    if grep -q 'RECOMP_FUNC void func_80000450(' "$f" && ! grep -q 'bar_main_loop' "$f"; then
+        awk -v fix="$mainloop_hook" '
+            { print }
+            /RECOMP_FUNC void func_80000450\(/ { infn = 1; next }
+            /^;?}/ { infn = 0 }
+            infn && /^L_8000079C:[[:space:]]*$/ { print fix }
+        ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    fi
+done
+require "$(count_in_funcs 'bar_main_loop(rdram, ctx);')" 1 \
+    "save states: the top of the main loop" "RECOMP_FUNC void func_80000450( ... L_8000079C:"
+
 # ---------------------------------------------------------------------------------------------
 # Declare the hand-written runtime helpers in funcs.h. N64Recomp lists them in `ignored_funcs`, so
 # the generated .c files call them but never declare them; they are defined with

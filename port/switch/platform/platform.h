@@ -14,6 +14,8 @@ struct SDL_Window;
 
 namespace bar::nx {
 
+inline const char* const kPortVersion = "0.7.0";
+
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
 inline const std::filesystem::path& data_dir() {
@@ -50,6 +52,8 @@ struct Settings {
     int antialias = 1;
     // 1 = use <data dir>/hd_textures.bin when it is there (scripts/make-hd-textures.py).
     int hd_textures = 1;
+    // The picture as on an old television: 0 = off, 1 to 5 (screen_filter.cpp).
+    int shader = 0;
     // How far away things are still drawn, in percent of the N64's (src/main/bar_frustum.cpp).
     int draw_distance = 150;
     // "gliden64.<Option>=<integer>" lines: any GLideN64 option (Video-GLideN64 section) set over the

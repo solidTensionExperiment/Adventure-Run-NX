@@ -117,8 +117,8 @@ std::atomic<float> gDrawDistanceSetting{ 0.0f };
 // the full range the menu offers; they have NOT been tested at 2x or 4x, and if one of them turns out
 // to drop objects too, it gets added here.
 // MEASURED on the course with BAR_DBG_FRUSTUM=1, not inferred: `currentTrack` reads **6** during a
-// Wicked Woods race. The field is 1-based (Coventry 1 .. Wicked Woods 6), which matches gNumOpenTracks
-// = 6 covering Coventry through Wicked Woods.
+// Wicked Woods race. Not the order of the course list: Coventry Cove is 5, Mount Mayhem 7, Sunset Sands 8, Inferno Isle 9,
+// Metro Madness 10 (save states made in a race on each, 2026-12-23).
 //
 // The first version of this cap used 5, taken from the zero-based order of the course list in
 // lib/bar-decomp/tools/checkModuleHash.py -- a hashing helper, not a runtime source. The cap compiled,

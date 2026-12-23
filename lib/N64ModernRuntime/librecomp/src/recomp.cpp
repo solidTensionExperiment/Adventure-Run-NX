@@ -497,6 +497,7 @@ void run_thread_function(uint8_t* rdram, uint64_t addr, uint64_t sp, uint64_t ar
         game_entry.thread_create_callback(rdram, &ctx);
     }
 
+    TO_PTR(OSThread, ultramodern::this_thread())->context->registers = &ctx;    // for save states
     recomp_func_t* func = get_function(addr);
     func(rdram, &ctx);
 }

@@ -14,6 +14,7 @@
 #include <string>
 
 #include "platform.h"
+#include "platform_filters.h"
 
 extern "C" void bar_set_draw_distance(float scale);     // src/main/bar_frustum.cpp
 
@@ -25,6 +26,7 @@ namespace {
     std::atomic<int> g_rumble[4]{{100}, {100}, {100}, {100}};
     std::atomic<int> g_rumble_on[4]{{100}, {100}, {100}, {100}};     // the last one above 0, for X in the game
     std::atomic<bool> g_antialias{true}, g_hd_textures{true};
+    std::atomic<int> g_shader{0};
     std::atomic<bool> g_unsaved{false};
 
     struct Key {
@@ -59,6 +61,9 @@ namespace {
          "1 = smooth the edges of the 3D picture, 0 = leave them as drawn; also in the port's menu"},
         {"hd_textures", &bar::nx::Settings::hd_textures, 0, 1,
          "1 = use the HD textures in hd_textures.bin when it is there; also in the port's menu"},
+        {"shader", &bar::nx::Settings::shader, 0, bar::nx::kScreenFilters - 1,
+         "The picture as on an old television: 0 = off, 1 = Scanlines, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
+         " 5 = Retro Pixels; also in the port's menu"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
          "How far away trees, fences and hills appear, in percent: 100 = as on the N64; more costs speed"},
     };
@@ -185,6 +190,7 @@ void bar::nx::load_settings() {
     }
     g_antialias.store(g_settings.antialias != 0, std::memory_order_relaxed);
     g_hd_textures.store(g_settings.hd_textures != 0, std::memory_order_relaxed);
+    g_shader.store(g_settings.shader, std::memory_order_relaxed);
     write_file();
     std::printf("[bar-nx] settings: resolution=%d widescreen=%d hud_edges=%d stretch=%d cpu_boost=%d bilinear=%d"
                 " swap_ab=%d wheel_angle=%d wheel_invert=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d draw_distance=%d (file version %d)\n",
@@ -225,6 +231,15 @@ void bar::nx::set_hd_textures(bool on) {
     g_unsaved.store(true);
 }
 
+int bar::nx::screen_filter_now() {
+    return g_shader.load(std::memory_order_relaxed);
+}
+
+void bar::nx::set_screen_filter(int filter) {
+    g_shader.store(filter, std::memory_order_relaxed);
+    g_unsaved.store(true);
+}
+
 int bar::nx::resolution_now() {
     return g_resolution.load(std::memory_order_relaxed);
 }
@@ -235,10 +250,11 @@ void bar::nx::settings_poll() {
         for (int port = 0; port < 4; port++) g_settings.*kRumble[port] = rumble_now(port);
         g_settings.antialias = antialias_now() ? 1 : 0;
         g_settings.hd_textures = hd_textures_now() ? 1 : 0;
+        g_settings.shader = screen_filter_now();
         write_file();
-        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d saved\n", g_settings.resolution,
+        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d saved\n", g_settings.resolution,
                     g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.antialias,
-                    g_settings.hd_textures);
+                    g_settings.hd_textures, g_settings.shader);
     }
 }
 

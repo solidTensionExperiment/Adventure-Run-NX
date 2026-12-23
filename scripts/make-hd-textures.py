@@ -638,6 +638,9 @@ def clear_edges(a, empty):
     return a
 
 
+CUT_LEVELS = 4      # four times the original, twice, the same, half
+
+
 def levels(hd, empty=(None,) * 4):
     """The texture and its smaller versions down to about 4 texels, colour weighted by alpha, encoded."""
     out, a = [], hd.astype(np.float32)
@@ -648,12 +651,15 @@ def levels(hd, empty=(None,) * 4):
         h, w = a.shape[:2]
         if min(w, h) <= 4 or max(w, h) <= 8:
             return out
+        # Poles, wire and leaves smaller than half the original turn into haze or go; the N64 has no smaller ones at all.
+        if cut and len(out) >= CUT_LEVELS:
+            return out
         w, h = max(1, w // 2), max(1, h // 2)
         weight = a[..., 3:] + 1
         colour = resize(a[..., :3] * weight, w, h, Image.BOX) / resize(weight, w, h, Image.BOX)
         alpha = resize(a[..., 3:], w, h, Image.BOX)
         if cut and 0 < share < 1:           # leaves and fences keep as much of them as near by
-            low, high = 0.5, 4.0
+            low, high = 1.0, 4.0            # never less: what is solid near by must not become glass further away
             for _ in range(10):
                 middle = (low + high) / 2
                 low, high = (middle, high) if np.mean(alpha * middle > 127) < share else (low, middle)

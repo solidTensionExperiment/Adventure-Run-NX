@@ -161,6 +161,24 @@ SI completions are disposable — live input is re-read from PIF RAM every frame
 useful as a control: with it on the menu becomes choppy but *animation speed is unchanged*, which is
 the signature of correctly delta-timed content.
 
+## Save states
+
+`src/main/bar_savestate.cpp` and `ultramodern/src/savestate.cpp`. The N64's memory alone does not make a state: each of the game's threads is a native thread, and where
+it is in its code cannot be read from memory. It works because recompiled code keeps nothing in native variables across a call (registers are in a
+`recomp_context`, the stack is in RDRAM), so a native thread that waits in the *same call of the same function* goes on correctly with other registers and other memory.
+
+* **Where.** The game's thread takes and restores a state itself, at the top of its main loop (rule V in [07](07-codegen-fixups-and-patches.md)). It waits there until the
+  scheduler has no task, no picture is being drawn, no message is on its way, and the other four threads are where they always end up: fault handler, scheduler
+  and audio manager each in their one `osRecvMesg`, the kernel thread idling in the running queue.
+* **What.** 8 MB of RDRAM; the port's own block at `0x80FFE000`; every thread's address and registers; which sections are loaded where (`section_addresses`, the
+  function map); the counter behind `osGetCount`/`osGetTime`, the event queues, both VI states and the VI registers, the head of the running queue;
+  the port's memories of the scene and the controllers.
+* **A module can move.** The audio manager is relocatable and its `OSThread` is in its own data. After a load that native thread is another address: `UltraThreadContext`
+  has `self`, `moved` and the queue and message of the receive it now waits in, which `wait_for_resumed` and `do_recv` pick up when it wakes. `OSThread::context` is a native
+  pointer inside RDRAM and is written again.
+* **Not in it.** Controller Pak files, the renderer's caches (keyed by content), rumble. Timers: the game only sets one, at its start.
+* The format has the size of `recomp_context` and the indices of the section table in it. A changed `recomp.h`, section list or `SavedRuntime` needs a new `kFormat`.
+
 ## Audio
 
 The chain is `libultra → ultramodern` (`librecomp/src/ai.cpp` → `ultramodern/src/audio.cpp`) →

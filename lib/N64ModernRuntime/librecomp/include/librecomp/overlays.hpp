@@ -1,6 +1,7 @@
 #ifndef __RECOMP_OVERLAYS_H__
 #define __RECOMP_OVERLAYS_H__
 
+#include <vector>
 #include <cstdint>
 #include <cstddef>
 #include <string>
@@ -32,6 +33,9 @@ namespace recomp {
         void read_patch_data(uint8_t* rdram, gpr patch_data_address);
 
         void init_overlays();
+        // Save states: pairs of an index in the section table and the address it is loaded at.
+        std::vector<int32_t> get_loaded_sections();
+        bool set_loaded_sections(const std::vector<int32_t>& loaded);
         const std::unordered_map<uint32_t, uint16_t>& get_vrom_to_section_map();
         uint32_t get_section_ram_addr(uint16_t code_section_index);
         std::span<const RelocEntry> get_section_relocs(uint16_t code_section_index);

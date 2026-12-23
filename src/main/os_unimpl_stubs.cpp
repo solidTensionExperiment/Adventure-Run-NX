@@ -179,6 +179,14 @@ extern "C" int bar_rumble_pak_enabled(void) {
 // and OSPfs live (overlay addresses are only known to the recompiled code), and the SI path below
 // logs the flags byte, pfs->status and pfs->activebank whenever one of them changes.
 static int32_t g_dbg_rec0 = 0;
+// What the controller read below remembers about the scene from one read to the next; a save state keeps it.
+static struct { int32_t state = -0x7FFF; bool sawSetup = false, sawBattle = false; } g_scene;
+extern "C" int32_t bar_scene_flags(void) { return (g_scene.sawSetup ? 1 : 0) | (g_scene.sawBattle ? 2 : 0); }
+extern "C" void bar_set_scene_flags(int32_t state, int32_t flags) {
+    g_scene.state = state;
+    g_scene.sawSetup = (flags & 1) != 0;
+    g_scene.sawBattle = (flags & 2) != 0;
+}
 static int32_t g_dbg_pfs0 = 0;
 extern "C" void bar_rumble_dbg_addrs(int32_t rec0, int32_t pfs0) {
     g_dbg_rec0 = rec0;
@@ -418,8 +426,8 @@ extern "C" void __osSiRawStartDma_recomp(uint8_t* rdram, recomp_context* ctx) {
         // the race has set it -- a stale value from before, over the film-roll wipe out of the Rumble
         // Pak prompt. So phase 0 only counts once this race has been seen setting up (phase 1 or 3),
         // which is reset whenever the game state changes.
-        static int32_t lastState = -0x7FFF;
-        static bool sawSetup = false;
+        int32_t& lastState = g_scene.state;
+        bool& sawSetup = g_scene.sawSetup;
         if (st != lastState) {
             lastState = st;
             sawSetup = false;
@@ -460,7 +468,7 @@ extern "C" void __osSiRawStartDma_recomp(uint8_t* rdram, recomp_context* ctx) {
         // itself up: the flight over the track behind its name, the race, the camera around the car behind the
         // result, and the replay.
         // A Beetle Battle, state 6, from the moment its cars are there.
-        static bool sawBattle = false;
+        bool& sawBattle = g_scene.sawBattle;
         sawBattle = (st == 6) && (sawBattle || battling);
         bar_nx_set_wide_scene(((st == 2) && (replay != 0)) || (st == 3) ? 1 : ((st == 5) && sawSetup) || sawBattle ? 2 : 0);
 #endif

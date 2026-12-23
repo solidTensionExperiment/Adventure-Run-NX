@@ -69,7 +69,7 @@ extern "C" void bar_pak_motor(int port, bool on);
 SDL_Window* bar::nx::window = nullptr;
 
 namespace {
-    const std::string kVersion = "0.6.1-switch";
+    const std::string kVersion = std::string(bar::nx::kPortVersion) + "-switch";
     const std::u8string kGameId = u8"bar.n64.us";
     constexpr uint64_t kBarUsaRomXxh3 = 0x56cfec69d7951f9fULL;   // XXH3-64 of the USA .z64
     constexpr int kScreenWidth = 1280;
@@ -498,7 +498,7 @@ int main(int argc, char** argv) {
     }).detach();
 
     recomp::Version project_version{};
-    recomp::Version::from_string("0.6.1", project_version);
+    recomp::Version::from_string(bar::nx::kPortVersion, project_version);
 
     recomp::rsp::callbacks_t rsp_callbacks{};
     rsp_callbacks.get_rsp_microcode = get_rsp_microcode;
