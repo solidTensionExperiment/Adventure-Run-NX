@@ -58,7 +58,7 @@ the frames rather than trusting the seconds.
 | `BAR_HOSTTEST_INPUT` | controller script, `start:duration:BUTTONS[:lx:ly[:rx:ry]]` items separated by commas; buttons are Switch names (`A B X Y L R ZL ZR PLUS MINUS R3 UP DOWN LEFT RIGHT`) joined with `+`, sticks -32767..32767 |
 | `BAR_HOSTTEST_PADS` | which controllers there are, a letter for each port: `H` handheld (port 1), `P` Pro Controller, `N` the N64 one, `-` none; unset, `H`. In `BAR_HOSTTEST_INPUT` an item that starts with `2@` is controller 2's; the N64 one also has `CUP CDOWN CLEFT CRIGHT` |
 | `BAR_HOSTTEST_ROUTE` | walks the menus by what they show instead of by the clock: `<page>:<BUTTONS>[*<times>],...`, explained at `route_buttons()` in `libnx_host.cpp`; bar.log has each page as `[hosttest] page` and `screen`. To Coventry Cove: `s2:PLUS*9,1F770:PLUS*9,1F808:A,A:A,3:A,8:A,1:A,5:A,6:A,E:A` |
-| `BAR_HOSTTEST_KEYS` | `<KEY>[*<seconds held>][~<seconds after>] ...`, `.` for none: pressed one after the other once the route is through (and `BAR_HOSTTEST_KEYS_AT` seconds have gone by). A picture after each, `key_<nn>.ppm`, goes to `BAR_HOSTTEST_FRAMES`; the run ends with the last. Independent of how fast the machine is |
+| `BAR_HOSTTEST_KEYS` | `<KEY>[*<seconds held>][~<seconds after>] ...`, `.` for none: pressed one after the other once the route is through (and `BAR_HOSTTEST_KEYS_AT` seconds have gone by). A picture after each, `key_<nn>.ppm`, goes to `BAR_HOSTTEST_FRAMES`; the run ends with the last. Independent of how fast the machine is. A `-` before a key: no picture after it |
 | `BAR_HOSTTEST_RESOLUTION` | `seconds:factor`, changes the resolution that long into the run (a slow host gets to the scene at `1`) |
 | `BAR_HOSTTEST_BURST` | `from:to`: every presented picture between the two seconds, `burst_<time>.ppm` in `BAR_HOSTTEST_FRAMES` |
 | `BAR_HOSTTEST_CLOCKS` | `cpu,gpu[;event@seconds]...`: a console with clocks, whose cores need `cpu` MHz and whose GPU needs `gpu`. Events: `dock`, `undock`, `sysclk`, `nosysclk`, `cpu=MHz`, `gpu=MHz`, `reset`. Unset, there are no clocks. `BAR_HOSTTEST_MARIKO=1`: the newer console |
@@ -71,6 +71,7 @@ the frames rather than trusting the seconds.
 | `BAR_SCENERY_DETAIL=<n>` | how many times farther than the game's own scenery keeps its full model (4; 1 = the game's) |
 | `BAR_DBG_TEXTURE_NAMES=<n>` | skips that many of the driver's texture names at the start, so that they differ from GLideN64's as they do on the console after a while |
 | `BAR_DBG_SUN=1` | prints the sun's place and how much of it one sees |
+| `BAR_DBG_TEXT=1` | prints each text the game draws with its place, and `OUTSIDE` or `OVERLAP` for one that leaves its box or covers another; `words`: also the width of every English text and its Portuguese, for each font (`src/main/bar_text.cpp`) |
 | `BAR_DBG_DT=1` | prints simulated against real time once in a while |
 | `BAR_NO_GL_BATCH=1` | every OpenGL call goes straight to the driver (`platform/gl_batch.cpp`) |
 | `BAR_HOSTTEST_AUDIO_OUT` | file that receives the audio stream (stereo s16 at the game's rate) |
@@ -90,7 +91,7 @@ the frames rather than trusting the seconds.
 | `BAR_DBG_DRAWS=1` | logs the order of one display list in 30: 3D, flat, fill, rect, depth-rect with their counts |
 | `BAR_HOSTTEST_NOTICE` | file that receives the start-up notice as a PPM |
 | `BAR_HOSTTEST_NOTICE_WAIT=1` | the notice waits for A or + from the input script, as on the console; unset, the game starts by itself |
-| `BAR_HOSTTEST_TIP=<n>`, `BAR_HOSTTEST_TIPS_STAY_MS=<ms>` | the first tip behind *Loading* (0 to 13), and how long that picture stays after the notice (with `BAR_HOSTTEST_NOTICE_WAIT=1`) |
+| `BAR_HOSTTEST_TIP=<n>`, `BAR_HOSTTEST_TIPS_STAY_MS=<ms>` | the first tip behind *Loading* (0 to 16), and how long that picture stays after the notice (with `BAR_HOSTTEST_NOTICE_WAIT=1`) |
 | `BAR_DBG_SCENE=<folder>`, `BAR_DBG_SCENE_EVERY=<s>` | writes the finished 3D scene, without the HUD and at the resolution it is drawn in, as `scene_<time>.ppm` |
 | `BAR_HOSTTEST_CAMERA` | `<seconds each>;<yaw>:<pitch>:<distance>;...`: the race camera at other places around the car, angles in radians added to the game's, distance 0 = the game's |
 | `BAR_DBG_RECT=<row>` | GLideN64 (patch) logs every distinct texture rectangle over this row (0 to 239) of the N64's picture, with its tile |

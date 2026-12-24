@@ -13,19 +13,21 @@
 //   * the Custom list knows entries the game's has not: R3, "L / R" and the right stick's four directions
 //     (custom_* below). A direction has no N64 button at all: while driving, input_switch.cpp reports it as
 //     one that no action uses (apply_pattern), and the stick leaves the camera alone on that axis;
-//   * Wheel is Standard plus steering by tilting the controller (the gyro; input_switch.cpp). The
-//     game's own Wheel took gas and brake from the stick: bar_pedal_pattern turns that off;
-//   * Trigger is skipped when the patterns are cycled, and a save that has it becomes Standard;
+//   * there are three Customs, "Custom 1" to "Custom 3". For the game all of them are its pattern 3; which one it is, and
+//     the maps of the other two, are kept here ("Profiles", below) and in settings.ini;
+//   * every profile has its own settings for steering by tilting the controller (bar_gyro.h, input_switch.cpp). Y switches
+//     that on, and opens the page for it (bar_menus.cpp), or off;
+//   * the game's Wheel is gone, which took gas and brake from the stick; so is Trigger, which would be Standard once more;
 //   * the names in the Custom list and the labels on the controller screen are the Switch's, and the
 //     controller in the picture is a Switch one (bar_pad_picture.cpp).
 //
 // Nintendo's N64 controller for the Switch has the game's own buttons, so a player who holds one gets the
-// game's own everything: its four patterns (Standard is A gas, B brake; Trigger; Wheel with the pedals on the
-// stick), names, labels and picture. Which one a port has can change at any time (adopt below), and each kind
-// keeps its pattern and Custom map: the Controller Pak has room for one a player, the other is in settings.ini.
+// game's own buttons: Standard (A gas, B brake), Trigger and three Customs, with the game's names, labels and picture. It has
+// no gyro. Which one a port has can change at any time (adopt below), and each kind keeps its profiles.
 //
-// The game's Setup Controller knows players 1 and 2 only. Here it goes on to 3 and 4 ("Players 3 and 4", below, and
-// rule S of the script); the pak has no room for them, so theirs are in settings.ini whatever they hold.
+// The game's Setup Controller knows players 1 and 2, and so does this. From 0.5.6 to 1.1.3 it went on to 3 and 4, who are only
+// in a Beetle Battle, whose buttons are fixed. Rule S of the script, which made that possible, stays: save states of those
+// versions have its tables.
 //
 // All of it hangs on hooks that scripts/fix-recompiled.sh (rule L) puts into the selection, plyr and
 // uvblit modules. On other platforms every hook here does nothing and the game is unchanged.
@@ -47,17 +49,21 @@
 
 #if defined(__SWITCH__)
 
+#include "bar_controls.h"
 #include "bar_pad_picture.h"
 #include "bar_portuguese.h"
 
-// port/switch/platform/input_switch.cpp: the ports (bit 0 = player 1) steered by tilting now.
-extern "C" void bar_nx_set_wheel_ports(unsigned ports);
+// port/switch/platform/input_switch.cpp: a player's gyro settings (bar_gyro.h, packed), 0 for none. `steers`: it moves the stick;
+// otherwise the tilt is only measured, for the page that shows it.
+extern "C" void bar_nx_set_gyro(int port, uint32_t gyro, int steers);
 // port/switch/platform/settings_switch.cpp: the vibration, on or off, kept in settings.ini.
 extern "C" int bar_nx_vibration(int port);
 extern "C" void bar_nx_set_vibration(int port, int on);
-// The same file, for each kind of controller and player: the pattern and the nine masks of the Custom map.
-extern "C" int bar_nx_controls_get(int kind, int port, uint32_t values[10]);
-extern "C" void bar_nx_controls_set(int kind, int port, const uint32_t values[10]);
+// The same file, for each kind of controller and player: a line of numbers, and how many there are (kValues below). And the
+// two keys that the old Wheel pattern had: how many degrees were full lock, and whether it was inverted.
+extern "C" int bar_nx_controls_get(int kind, int port, uint32_t* values, int most);
+extern "C" void bar_nx_controls_set(int kind, int port, const uint32_t* values, int count);
+extern "C" int bar_nx_old_wheel(int inverted);
 // input_switch.cpp: 1 when the port's controller is the N64 one; the right stick's directions held now (bits up, down,
 // left, right); and the N64 buttons that stand for those directions while driving, 0 for none.
 extern "C" int bar_nx_pad_kind(int port);
@@ -112,10 +118,10 @@ namespace {
     constexpr uint32_t kSavedPattern = 0x8002D064;               // s8 [2]: gControllerLayout
     constexpr uint32_t kFontExports = 0x80025C00;                // gUvFontExports
     constexpr uint32_t kContExports = 0x80025BE8;                // gUvContExports
-    constexpr int kSavedPorts = 2;                               // the pak keeps players 1 and 2
+    constexpr int kSavedPorts = 2;                               // the game knows the settings of players 1 and 2
     constexpr int kPorts = 4;
 
-    enum Pattern { kStandard = 0, kTrigger = 1, kWheel = 2, kCustom = 3 };
+    enum Pattern { kWheel = 2, kCustom = 3 };        // the game's; 0 and 1 are the profiles Standard and Trigger
     constexpr int kActions = 9;
     constexpr int kButtons = 13;
 
@@ -156,8 +162,6 @@ namespace {
         {"Bouton R3", "Bouton L / R", "Stick D haut", "Stick D bas", "Stick D gauche", "Stick D droite", "-"}};
     constexpr uint32_t kMoreStrings = 0x80FFEA00;   // after bar_menus.cpp's, above the N64's memory
     constexpr int kMoreStringSize = 16;
-    const char* const kTiltHints[3] = {"Tilt or Left Stick to steer", "Neigen oder Stick zum Lenken",
-                                       "Inclinez ou stick pour diriger"};
 
     // On the controller's screen, by whether the vibration is on; X changes it.
     const char* const kVibration[2][3][2] = {{{"X = Vibration Off", "X = Vibration On"},
@@ -169,12 +173,16 @@ namespace {
     constexpr uint32_t kVibrationStrings = kMoreStrings + 3 * kMore * kMoreStringSize;
     constexpr int kVibrationStringSize = 24;
     constexpr uint32_t kN64Strings = kVibrationStrings + 2 * 6 * kVibrationStringSize;  // the game's own button names
+    // On the same screen, for Switch controllers: Y switches the gyro. And the numbered Customs, made of the game's word.
+    const char* const kGyroLine[3][2] = {{"Y = Gyro Off", "Y = Gyro On"}, {"Y = Gyro aus", "Y = Gyro ein"}, {"Y = Gyro non", "Y = Gyro oui"}};
+    constexpr uint32_t kGyroStrings = 0x80FFF900, kNameString = kGyroStrings + 6 * 16;
     constexpr uint32_t kStringsEnd = 0x80FFFC00;
+    static_assert(kNameString + 0x40 <= kStringsEnd);
     constexpr uint32_t kPortMemory = kStringsEnd;   // bar_port_tables for four players, then "3" and "4"
     constexpr uint32_t kPortDigits = kPortMemory + 4 * 0x2C + 2 * 4 * 4;
 
     bool g_tables_ready = false;
-    uint32_t g_tilt_hint[3] = {};
+    uint32_t g_unused[3] = {};              // was in save states until 1.1.3 (bar_controls_state)
 
     enum PadKind { kSwitchPad = 0, kN64Pad = 1 };
     int g_pad[kPorts] = {};                 // whose pattern and map a player's settings hold now
@@ -261,7 +269,7 @@ namespace {
         for (int i = 0; i < kActions; i++) {
             masks[i] = pattern == kCustom ? (uint32_t)custom_map(rdram, port, i)
                      : g_pad[port] == kSwitchPad ? kSwitchMap[i]
-                     : g_game_masks[pattern >= 0 && pattern < kCustom ? pattern : kStandard][i];
+                     : g_game_masks[pattern == 1 ? 1 : 0][i];
         }
         set_masks(rdram, port, masks);
     }
@@ -274,49 +282,123 @@ namespace {
         return false;
     }
 
-    // A player's pattern and Custom map as the game has them, in a form fit for `kind`.
-    void current_controls(uint8_t* rdram, int port, int kind, uint32_t values[1 + kActions]) {
-        const int pattern = MEM_W(0, at(kPattern + port * 4));
-        values[0] = (uint32_t)(pattern == kWheel || pattern == kCustom || (pattern == kTrigger && kind == kN64Pad) ? pattern : kStandard);
-        for (int i = 0; i < kActions; i++) values[1 + i] = (uint32_t)custom_map(rdram, port, i);
-        if (untouched(values + 1)) std::copy_n(default_map(kind), kActions, values + 1);
+    // ---- Profiles ---------------------------------------------------------------------------------
+    using namespace bar::controls;
+    constexpr int kSlots = 3;                                   // Customs
+    constexpr int kValues = 1 + kSlots * kActions + 1 + kSlots; // in settings.ini: the profile, the maps, the gyro of Standard and of each Custom
+    struct Profiles {
+        int chosen = kStandard;
+        uint32_t map[kSlots][kActions];
+        bar::Gyro gyro[1 + kSlots];
+
+        int slot() const { return chosen >= kCustom1 ? chosen - kCustom1 : 0; }
+        bar::Gyro& its_gyro() { return gyro[chosen >= kCustom1 ? 1 + slot() : 0]; }
+    };
+    Profiles g_profiles[2][kPorts];             // [PadKind]
+    bool g_read[2][kPorts] = {}, g_kept[2][kPorts] = {};       // from settings.ini; and there was something
+
+    // Until 1.1.3 a pattern of its own: Standard, and tilting steered.
+    void take_old_wheel(Profiles& p) {
+        p.gyro[0].on = true;
+        p.gyro[0].sensitivity = bar::Gyro::level_for(bar_nx_old_wheel(0));
+        p.gyro[0].inverted = bar_nx_old_wheel(1) != 0;
     }
 
-    void put_controls(uint8_t* rdram, int port, const uint32_t values[1 + kActions]) {
-        MEM_W(0, at(kPattern + port * 4)) = (int32_t)values[0];
-        if (port < kSavedPorts) MEM_B(0, at(kSavedPattern + port)) = (int8_t)values[0];
-        for (int i = 0; i < kActions; i++) custom_map(rdram, port, i) = (int32_t)values[1 + i];
+    void keep_profiles(int kind, int port) {
+        const Profiles& p = g_profiles[kind][port];
+        uint32_t now[kValues], kept[kValues];
+        now[0] = (uint32_t)p.chosen;
+        for (int s = 0; s < kSlots; s++) std::copy_n(p.map[s], kActions, now + 1 + s * kActions);
+        for (int g = 0; g < 1 + kSlots; g++) now[1 + kSlots * kActions + g] = p.gyro[g].pack();
+        g_kept[kind][port] = true;
+        if (bar_nx_controls_get(kind, port, kept, kValues) != kValues || !std::equal(now, now + kValues, kept)) {
+            bar_nx_controls_set(kind, port, now, kValues);
+        }
+    }
+
+    void read_profiles(int kind, int port) {
+        g_read[kind][port] = true;
+        Profiles& p = g_profiles[kind][port];
+        p = Profiles{};
+        for (auto& map : p.map) std::copy_n(default_map(kind), kActions, map);
+        uint32_t v[kValues] = {};
+        const int count = bar_nx_controls_get(kind, port, v, kValues);
+        g_kept[kind][port] = count == kValues || count == 1 + kActions;
+        if (!g_kept[kind][port]) return;
+        const auto take = [&](int slot, const uint32_t* map) {
+            if (!untouched(map)) std::copy_n(map, kActions, p.map[slot]);
+        };
+        if (count == kValues) {
+            p.chosen = v[0] < (uint32_t)kProfiles ? (int)v[0] : kStandard;
+            for (int s = 0; s < kSlots; s++) take(s, v + 1 + s * kActions);
+            for (int g = 0; g < 1 + kSlots; g++) p.gyro[g] = bar::Gyro::unpack(v[1 + kSlots * kActions + g]);
+        } else {                                // until 1.1.3: the game's pattern and one map
+            p.chosen = v[0] == kCustom ? kCustom1 : v[0] == kTrigger ? kTrigger : kStandard;
+            take(0, v + 1);
+            if (v[0] == kWheel && kind == kSwitchPad) take_old_wheel(p);
+        }
+        if (kind == kSwitchPad && p.chosen == kTrigger) p.chosen = kStandard;
+        if (count != kValues) keep_profiles(kind, port);        // settings.ini loses the old Wheel's keys on this start
+    }
+    Profiles& profiles(int kind, int port) {
+        if (!g_read[kind][port]) read_profiles(kind, port);
+        return g_profiles[kind][port];
+    }
+    Profiles& profiles(int port) { return profiles(g_pad[port], port); }
+
+    void keep_profiles(int port) { keep_profiles(g_pad[port], port); }
+
+    // What the player has chosen goes where the game and the race read it: one of the game's patterns, and one map.
+    void put_controls(uint8_t* rdram, int port) {
+        const Profiles& p = profiles(port);
+        const int pattern = std::min(p.chosen, p.chosen >= kCustom1 ? (int)kCustom : p.chosen);
+        MEM_W(0, at(kPattern + port * 4)) = pattern;
+        if (port < kSavedPorts) MEM_B(0, at(kSavedPattern + port)) = (int8_t)pattern;
+        for (int i = 0; i < kActions; i++) custom_map(rdram, port, i) = (int32_t)p.map[p.slot()][i];
         g_indices_stale[port] = true;
         apply_pattern(rdram, port);
     }
 
-    // Keeps what the player has chosen for this kind of controller. With Switch controllers only, the pak is enough for
-    // players 1 and 2.
-    void keep_controls(uint8_t* rdram, int port) {
-        const int kind = g_pad[port];
-        uint32_t now[1 + kActions], kept[1 + kActions];
-        const bool have = bar_nx_controls_get(kind, port, kept) != 0;
-        if (kind == kSwitchPad && !have && port < kSavedPorts) return;
-        current_controls(rdram, port, kind, now);
-        if (!have && now[0] == kStandard && untouched(now + 1)) return;
-        if (!have || !std::equal(now, now + 1 + kActions, kept)) bar_nx_controls_set(kind, port, now);
+    // Nothing in settings.ini yet: what the game has read from the Controller Pak, which is the Switch controller's.
+    void take_from_pak(uint8_t* rdram, int port) {
+        Profiles& p = profiles(kSwitchPad, port);
+        if (g_kept[kSwitchPad][port]) return;
+        uint32_t map[kActions];
+        for (int i = 0; i < kActions; i++) map[i] = (uint32_t)custom_map(rdram, port, i);
+        if (!untouched(map)) std::copy_n(map, kActions, p.map[0]);
+        const int pattern = MEM_W(0, at(kPattern + port * 4));
+        p.chosen = pattern == kCustom ? kCustom1 : kStandard;
+        if (pattern == kWheel) take_old_wheel(p);
+        if (pattern != kStandard || !untouched(map)) keep_profiles(kSwitchPad, port);
     }
 
-    // The player has the other kind of controller now: its own pattern and map.
+    // The player has the other kind of controller now: its own profiles.
     void adopt(uint8_t* rdram, int port, int kind) {
-        uint32_t values[1 + kActions];
-        if (g_pad[port] == kSwitchPad && port < kSavedPorts && !bar_nx_controls_get(kSwitchPad, port, values)) {
-            current_controls(rdram, port, kSwitchPad, values);
-            bar_nx_controls_set(kSwitchPad, port, values);
-        }
         g_pad[port] = kind;
-        if (!bar_nx_controls_get(kind, port, values)) {
-            values[0] = kStandard;
-            std::copy_n(default_map(kind), kActions, values + 1);
-        }
-        put_controls(rdram, port, values);
-        std::fprintf(stderr, "[bar] controls: player %d has %s, pattern %u\n", port + 1,
-                     kind == kN64Pad ? "the N64 controller" : "a Switch controller", values[0]);
+        put_controls(rdram, port);
+        std::fprintf(stderr, "[bar] controls: player %d has %s, profile %d\n", port + 1,
+                     kind == kN64Pad ? "the N64 controller" : "a Switch controller", profiles(port).chosen);
+    }
+
+    // The name of the player's Custom, with its number, where the controller screen takes it from.
+    void name_custom(uint8_t* rdram, int port) {
+        static const char* const kCustomWord[3] = {"Custom", "Individuell", "Perso"};
+        const int lang = language(rdram);
+        const std::string name = std::string(kCustomWord[lang]) + " " + std::to_string(profiles(port).slot() + 1);
+        uint32_t to = kNameString;
+        for (size_t i = 0; i <= name.size(); i++) MEM_B(0, at(to++)) = i < name.size() ? name[i] : '\0';
+        MEM_W(lang * 0x10 + kCustom * 4, sel(kPatternNames)) = (int32_t)kNameString;
+    }
+
+    // Whether a button has just gone down.
+    bool pressed(uint8_t* rdram, const recomp_context* ctx, int port, uint32_t button) {
+        recomp_context c = *ctx;
+        c.f_odd = &c.f0.u32h;
+        c.r29 = ADD32(c.r29, -0X30);
+        c.r4 = (gpr)port;
+        c.r5 = (gpr)(int32_t)button;
+        LOOKUP_FUNC(MEM_W(0x18, (gpr)MEM_W(0, at(kContExports))))(rdram, &c);
+        return (int32_t)c.r2 != 0;
     }
 
     // What the Custom list shows, from the player's map.
@@ -555,7 +637,6 @@ extern "C" void bar_controls_tables(uint8_t* rdram) {
     size_t needed = 0;
     for (int l = 0; l < 3; l++) {
         for (const char* name : kNames[l]) needed += std::char_traits<char>::length(name) + 1;
-        needed += std::char_traits<char>::length(kTiltHints[l]) + 1;
     }
     if (pool_end < pool || pool_end - pool < needed) {
         std::fprintf(stderr, "[bar] controls: %u bytes of button names, %zu needed; the game's own controls stay\n",
@@ -576,7 +657,7 @@ extern "C" void bar_controls_tables(uint8_t* rdram) {
             for (gpr c = (gpr)MEM_W(l * 0x3C + b * 4, sel(kButtonNames)); MEM_B(0, c) != 0 && name.size() < 40; c = ADD32(c, 1)) {
                 name += (char)MEM_B(0, c);
             }
-            if (n64_next + name.size() + 1 >= kStringsEnd) name.clear();
+            if (n64_next + name.size() + 1 >= kGyroStrings) name.clear();
             g_game_names[l][b] = n64_next;
             n64_next = put_string(rdram, n64_next, name.c_str());
         }
@@ -594,8 +675,7 @@ extern "C" void bar_controls_tables(uint8_t* rdram) {
             MEM_W(l * 0x3C + b * 4, sel(kButtonNames)) = (int32_t)next;
             next = put_string(rdram, next, kNames[l][b]);
         }
-        g_tilt_hint[l] = next;
-        next = put_string(rdram, next, kTiltHints[l]);
+        for (int on = 0; on < 2; on++) put_string(rdram, kGyroStrings + (l * 2 + on) * 16, kGyroLine[l][on]);
         for (int n = 0; n < kMore; n++) {
             put_string(rdram, kMoreStrings + (l * kMore + n) * kMoreStringSize, kMoreNames[l][n]);
         }
@@ -612,12 +692,7 @@ extern "C" void bar_controls_tables(uint8_t* rdram) {
         MEM_W(0x00, lines) = MEM_W(0x24, lines) = MEM_W(0x30, lines) = (int32_t)sel(kEmpty);
     }
     // Players 1 and 2 are set by the game's own defaults and the pak; this is all 3 and 4 have until bar_controls_loaded.
-    for (int port = kSavedPorts; port < kPorts; port++) {
-        if (custom_map(rdram, port, 0) == 0) {
-            for (int i = 0; i < kActions; i++) custom_map(rdram, port, i) = (int32_t)default_map(g_pad[port])[i];
-        }
-        apply_pattern(rdram, port);
-    }
+    for (int port = kSavedPorts; port < kPorts; port++) put_controls(rdram, port);
     bar_port_tables[0] = (int32_t)kPortMemory;
     bar_port_tables[1] = (int32_t)(kPortMemory + 4 * 0x2C);
     bar_port_tables[2] = (int32_t)(kPortMemory + 4 * 0x2C + 4 * 4);
@@ -647,72 +722,74 @@ extern "C" void bar_controls_loaded(uint8_t* rdram, int loaded) {
         return;
     }
     g_loaded = true;        // from here on bar_controls_poll follows the controllers
-    for (int port = kSavedPorts; port < kPorts; port++) {
-        uint32_t values[1 + kActions];
+    for (int port = 0; port < kPorts; port++) {
+        const int saved = MEM_W(0, at(kPattern + port * 4));
+        if (loaded == 1 && port < kSavedPorts) take_from_pak(rdram, port);
         g_pad[port] = bar_nx_pad_kind(port);
-        if (!bar_nx_controls_get(g_pad[port], port, values)) {
-            values[0] = kStandard;
-            std::copy_n(default_map(g_pad[port]), kActions, values + 1);
-        }
-        put_controls(rdram, port, values);
-        if (values[0] != kStandard) std::fprintf(stderr, "[bar] controls: player %d has pattern %u\n", port + 1, values[0]);
-    }
-    if (loaded != 1) {
-        return;
-    }
-    for (int port = 0; port < kSavedPorts; port++) {
-        // What the pak has is the Switch controller's, unless settings.ini says otherwise.
-        const int saved = MEM_W(0, at(kPattern + port * 4)), kind = bar_nx_pad_kind(port);
-        uint32_t values[1 + kActions];
-        g_pad[port] = kSwitchPad;
-        if (!bar_nx_controls_get(kSwitchPad, port, values)) {
-            current_controls(rdram, port, kSwitchPad, values);
-        }
-        put_controls(rdram, port, values);
-        if (kind != kSwitchPad) adopt(rdram, port, kind);
+        put_controls(rdram, port);
         // The game rebuilds what the list shows for empty entries only.
-        refresh_menu(rdram, port);
-        std::fprintf(stderr, "[bar] controls: player %d has pattern %d (saved %d)\n", port + 1, MEM_W(0, at(kPattern + port * 4)), saved);
+        if (port < kSavedPorts) refresh_menu(rdram, port);
+        if (port < kSavedPorts || profiles(port).chosen != kStandard) {
+            std::fprintf(stderr, "[bar] controls: player %d has profile %d (the game's pattern was %d)\n", port + 1, profiles(port).chosen, saved);
+        }
     }
 }
 
 // func_selection_00410614 (the pattern chooser) after a step: `direction` is 1 for the next
-// pattern (D-pad left, as in the original) and 2 for the previous one. Returns the pattern to show.
+// pattern (D-pad left, as in the original), 2 for the previous one, 0 for none. Returns the pattern to show.
 extern "C" int bar_pattern_step(uint8_t* rdram, int pattern, int direction) {
-    if (!g_tables_ready || pattern != kTrigger || g_pad[current_port(rdram)] == kN64Pad) {
-        return pattern;
-    }
-    pattern = direction == 2 ? kStandard : kWheel;   // stepping down from Wheel, or up from Standard
-    MEM_W(0, at(kPattern + current_port(rdram) * 4)) = pattern;
-    return pattern;
+    if (!g_tables_ready) return pattern;
+    const int port = current_port(rdram);
+    if (direction == 1 || direction == 2) step_profile(rdram, port, direction == 1 ? 1 : -1);
+    name_custom(rdram, port);
+    return MEM_W(0, at(kPattern + port * 4));
 }
 
 // func_selection_00410614, as it returns. The game sets the race's masks only on A or B, and for
 // Custom only when its list is accepted; following the choice at once leaves no way out without it.
-// It runs once a frame while the pattern is being chosen, and X, which the game does not use there,
-// switches the vibration on or off.
+// It runs once a frame while the pattern is being chosen. X, which the game does not use there, switches the vibration
+// on or off; Y the gyro, whose page opens when it goes on.
 extern "C" void bar_pattern_chosen(uint8_t* rdram, recomp_context* ctx) {
     if (!g_tables_ready) {
         return;
     }
     const int port = current_port(rdram);
     apply_pattern(rdram, port);
-    keep_controls(rdram, port);
     refresh_menu(rdram, port);
+    name_custom(rdram, port);
     show_controller(rdram, 0, g_pad[port]);
-    recomp_context saved = *ctx;
-    ctx->r29 = ADD32(ctx->r29, -0X30);
-    ctx->r4 = (gpr)port;
-    ctx->r5 = (gpr)(int32_t)kX;
-    const gpr controllers = (gpr)MEM_W(0, at(kContExports));
-    LOOKUP_FUNC(MEM_W(0x18, controllers))(rdram, ctx);   // has it just gone down?
-    const bool pressed = (int32_t)ctx->r2 != 0;
-    *ctx = saved;
-    if (pressed) {
+    if (pressed(rdram, ctx, port, kX)) {
         const int on = bar_nx_vibration(port) ? 0 : 1;
         bar_nx_set_vibration(port, on);
         std::fprintf(stderr, "[bar] controls: player %d, vibration %s\n", port + 1, on ? "on" : "off");
     }
+    if (g_pad[port] == kSwitchPad && MEM_W(0, sel(kLeavePage)) == 0 && pressed(rdram, ctx, port, kY)) {
+        bar::Gyro g = gyro(port);
+        g.on = !g.on;
+        set_gyro(port, g);
+        std::fprintf(stderr, "[bar] controls: player %d, profile %d, gyro %s\n", port + 1, profiles(port).chosen, g.on ? "on" : "off");
+        if (g.on) bar_menus_open_gyro(rdram, port);
+    }
+}
+
+// ---- For bar_menus.cpp ------------------------------------------------------------------------------
+bool bar::controls::n64_pad(int port) { return g_pad[port] == kN64Pad; }
+bar::controls::Profile bar::controls::profile(int port) { return (Profile)profiles(port).chosen; }
+bar::Gyro bar::controls::gyro(int port) { return n64_pad(port) ? bar::Gyro{} : profiles(port).its_gyro(); }
+
+void bar::controls::set_gyro(int port, const Gyro& gyro) {
+    if (n64_pad(port)) return;
+    profiles(port).its_gyro() = gyro;
+    keep_profiles(port);
+}
+
+void bar::controls::step_profile(uint8_t* rdram, int port, int step) {
+    Profiles& p = profiles(port);
+    do {
+        p.chosen = (p.chosen + step + kProfiles) % kProfiles;
+    } while (p.chosen == kTrigger && !n64_pad(port));
+    keep_profiles(port);
+    put_controls(rdram, port);
 }
 
 // The label functions of the controller screen, one per button: draws the Switch's instead.
@@ -784,15 +861,11 @@ extern "C" int bar_pad_label(uint8_t* rdram, recomp_context* ctx, unsigned butto
         for (const Label& label : kLabels) {
             if (label.button == kR3) draw_action(placed(label));
         }
-        // One more line under the game's "Reverse = ..." for the two patterns that need it.
-        const int pattern = MEM_W(0, at(kPattern + port * 4));
-        // The vibration's state on the row above "Reverse = ...", or above that line.
-        draw_centred(rdram, ctx, pattern == kStandard ? 72 : 84, vibration);
-        if (pattern == kWheel) {
-            draw_centred(rdram, ctx, 72, g_tilt_hint[language(rdram)]);
-        } else if (pattern == kCustom) {
-            draw_centred(rdram, ctx, 72, (uint32_t)MEM_W(language(rdram) * 0xC, sel(kPrompts)));
-        }
+        // Two more lines above the game's "Reverse = ...", or three: Custom has the way to its list.
+        const bool custom = MEM_W(0, at(kPattern + port * 4)) == kCustom;
+        draw_centred(rdram, ctx, custom ? 96 : 84, vibration);
+        draw_centred(rdram, ctx, custom ? 84 : 72, kGyroStrings + (uint32_t)(language(rdram) * 2 + (gyro(port).on ? 1 : 0)) * 16);
+        if (custom) draw_centred(rdram, ctx, 72, (uint32_t)MEM_W(language(rdram) * 0xC, sel(kPrompts)));
     }
     *ctx = saved;
     return 1;
@@ -882,10 +955,13 @@ extern "C" void bar_custom_accepted(uint8_t* rdram) {
         custom_map(rdram, port, i) = (int32_t)masks[i];
     }
     set_masks(rdram, port, masks);
-    keep_controls(rdram, port);
+    Profiles& p = profiles(port);
+    std::copy_n(masks, kActions, p.map[p.slot()]);
+    keep_profiles(port);
 }
 
-// func_selection_0040F4BC(port): back to the default.
+// func_selection_0040F4BC(port): back to the default. Reset in the list, and the module when it starts, before the profiles are
+// read. The game goes to its Standard as well; here the Custom whose list it is stays.
 extern "C" int bar_custom_reset(uint8_t* rdram, int port) {
     if (!g_tables_ready || port < 0 || port >= kPorts) {
         return 0;
@@ -895,9 +971,15 @@ extern "C" int bar_custom_reset(uint8_t* rdram, int port) {
         MEM_W(0, custom_index(port, i)) = button_index(rdram, map[i]);
         custom_map(rdram, port, i) = (int32_t)map[i];
     }
-    MEM_W(0, at(kPattern + port * 4)) = kStandard;
+    if (!g_loaded) {
+        MEM_W(0, at(kPattern + port * 4)) = 0;
+        apply_pattern(rdram, port);
+        return 1;
+    }
+    Profiles& p = profiles(port);
+    std::copy_n(map, kActions, p.map[p.slot()]);
+    keep_profiles(port);
     apply_pattern(rdram, port);
-    keep_controls(rdram, port);
     return 1;
 }
 
@@ -944,22 +1026,12 @@ extern "C" void bar_custom_draw(uint8_t* rdram, int done) {
     }
 }
 
-// ---- Players 3 and 4 in Setup Controller ------------------------------------------------------------
-// Rule S of scripts/fix-recompiled.sh. The game's own tables for it have two entries: where a hook does not take the
-// whole step over, it keeps the game from writing behind them.
+// ---- Setup Controller ---------------------------------------------------------------------------------
+// Rule S of scripts/fix-recompiled.sh: its hooks were for players 3 and 4, who had their settings here until 1.1.3. A save
+// state of that time can still have one of them on the screen.
 
-// func_selection_0040705C (Options), left or right on "Setup Controller": the game goes from 1 to 2 and back. This goes
-// through the players who have a controller. `direction` is 1 for left, 2 for right; `game` is what it would show.
-extern "C" int bar_next_port(uint8_t* rdram, int port, int direction, int game) {
-    if (!g_tables_ready) {
-        return game;
-    }
-    for (int i = 1; i < kPorts; i++) {
-        const int next = (port + (direction == 1 ? kPorts - i : i)) % kPorts;
-        if (MEM_H(next * 0x34, sel(kListedPorts)) != 0) return next;
-    }
-    return port;
-}
+// func_selection_0040705C (Options), left or right on "Setup Controller": from 1 to 2 and back, which is `game`.
+extern "C" int bar_next_port(uint8_t*, int, int, int game) { return game; }
 
 // The same function: the number it writes there, a string ("1" or "2" from the game).
 extern "C" uint32_t bar_port_digit(uint8_t* rdram, uint32_t game) {
@@ -1043,11 +1115,8 @@ extern "C" void bar_title_digit(uint8_t* rdram) {
     g_digit.port = port;
 }
 
-// func_plyr_00401484 reads the pattern to decide whether the stick is the pedals (2, the game's Wheel).
-// The N64 controller keeps that.
-extern "C" int bar_pedal_pattern(int pattern, int port) {
-    return pattern == kWheel && !(port >= 0 && port < kPorts && g_pad[port] == kN64Pad) ? kStandard : pattern;
-}
+// func_plyr_00401484 reads the pattern to decide whether the stick is the pedals (2, the game's Wheel, which nobody has).
+extern "C" int bar_pedal_pattern(int pattern, int) { return pattern == kWheel ? 0 : pattern; }
 
 // uvParseBlit, with the picture it has just loaded.
 extern "C" void bar_picture_loaded(uint8_t* rdram, uint32_t picture) {
@@ -1096,26 +1165,28 @@ extern "C" void bar_picture_loaded(uint8_t* rdram, uint32_t picture) {
 
 // Every controller read (src/main/os_unimpl_stubs.cpp): who steers by tilting. Only while driving, so
 // that a tilted controller never moves a menu.
+static bool g_put_again = false;            // a save state has been loaded: it has the controls of its time
 extern "C" void bar_controls_poll(uint8_t* rdram, int driving) {
-    unsigned ports = 0;
-    for (int port = 0; driving != 0 && port < kPorts; port++) {
-        if (MEM_W(0, at(kPattern + port * 4)) == kWheel && g_pad[port] == kSwitchPad) {
-            ports |= 1u << port;
-        }
-    }
-    bar_nx_set_wheel_ports(ports);
-    bar_nx_set_driving(driving);
-    for (int port = 0; g_tables_ready && g_loaded && port < kPorts; port++) {
+    const bool ready = g_tables_ready && g_loaded;
+    for (int port = 0; ready && port < kPorts; port++) {
         const int kind = bar_nx_pad_kind(port);
         if (kind != g_pad[port]) adopt(rdram, port, kind);
+        else if (g_put_again) put_controls(rdram, port);
     }
+    if (ready) g_put_again = false;
+    for (int port = 0; port < kPorts; port++) {
+        const bar::Gyro g = ready ? gyro(port) : bar::Gyro{};
+        bar_nx_set_gyro(port, ready && !n64_pad(port) ? g.pack() : 0, driving != 0 && g.on ? 1 : 0);
+    }
+    bar_nx_set_driving(driving);
 }
 
 // Save states (bar_savestate.cpp): what is remembered here about the settings and tables in the N64's memory goes with
-// that memory. Returns its size; copies it out, or in, when `data` has that size.
+// that memory. Returns its size; copies it out, or in, when `data` has that size. The size is that of version 1.1.3, or its save
+// states would be refused. The profiles are not in it: they stay as they are.
 extern "C" uint32_t bar_controls_state(uint8_t* data, uint32_t size, int load) {
     struct Part { void* data; size_t size; };
-    const Part parts[] = {{&g_tables_ready, sizeof(g_tables_ready)}, {g_tilt_hint, sizeof(g_tilt_hint)}, {g_pad, sizeof(g_pad)},
+    const Part parts[] = {{&g_tables_ready, sizeof(g_tables_ready)}, {g_unused, sizeof(g_unused)}, {g_pad, sizeof(g_pad)},
                           {&g_loaded, sizeof(g_loaded)}, {g_indices_stale, sizeof(g_indices_stale)},
                           {g_game_masks, sizeof(g_game_masks)}, {g_game_names, sizeof(g_game_names)},
                           {g_custom_more, sizeof(g_custom_more)}, {bar_port_tables, sizeof(bar_port_tables)}};
@@ -1127,6 +1198,7 @@ extern "C" uint32_t bar_controls_state(uint8_t* data, uint32_t size, int load) {
             else std::memcpy(data, part.data, part.size);
             data += part.size;
         }
+        if (load != 0) g_put_again = true;
     }
     return (uint32_t)total;
 }

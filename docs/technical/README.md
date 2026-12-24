@@ -60,9 +60,9 @@ follow-up commit. The mapping from work to document:
 | `src/main/bar_frustum.cpp`, `rt64_render_context.cpp`, the RT64 fork's BAR-specific code | [06](06-graphics.md) |
 | `src/main/bar_inspector.cpp`, `lib/rt64/src/hle/rt64_bar_hud.*`, the HUD classes or `hud.json`'s format | [06](06-graphics.md) and [`../HUD-INSPECTOR.md`](https://github.com/danielgomesvieira2000/beetle-adventure-racing-recomp/blob/main/docs/HUD-INSPECTOR.md) |
 | `src/main/bar_state_change.cpp` | [05](05-runtime-host.md) and [07](07-codegen-fixups-and-patches.md) |
-| `src/main/bar_controller.cpp`, `bar_pad_picture.*` (the Switch build's controls; rules L and O) | [01](01-game-and-rom.md), [07](07-codegen-fixups-and-patches.md) and [`port/switch/PORT-NOTES.md`](../../port/switch/PORT-NOTES.md) |
+| `src/main/bar_controller.cpp`, `bar_controls.h`, `bar_gyro.h`, `bar_pad_picture.*` (the Switch build's controls; rules L and O) | [01](01-game-and-rom.md), [07](07-codegen-fixups-and-patches.md) and [`port/switch/PORT-NOTES.md`](../../port/switch/PORT-NOTES.md) |
 | `src/main/bar_menus.cpp`, `bar_camera.cpp` (the Switch build's pages in the menus, and the right stick) | [01](01-game-and-rom.md) and [07](07-codegen-fixups-and-patches.md) |
-| `src/main/bar_portuguese*.*`, `bar_accents.*` (the Switch build's Portuguese; rule W) | [01](01-game-and-rom.md#language-and-text) and [07](07-codegen-fixups-and-patches.md) |
+| `src/main/bar_portuguese*.*`, `bar_accents.*`, `bar_text.cpp` (the Switch build's Portuguese and the fit of all texts; rule W) | [01](01-game-and-rom.md#language-and-text) and [07](07-codegen-fixups-and-patches.md) |
 | `port/switch/`, `scripts/build-switch.*`, the `__SWITCH__` branches in `lib/N64ModernRuntime` | [`port/switch/PORT-NOTES.md`](../../port/switch/PORT-NOTES.md), and [05](05-runtime-host.md) when the shared runtime changes |
 | A new `BAR_*` environment variable, or one removed | [08](08-diagnostics-and-methodology.md) |
 | A new fact about the game itself — an address, an offset, a struct field, a state value | [01](01-game-and-rom.md), [02](02-engine-and-modules.md) or [06](06-graphics.md), whichever owns it |

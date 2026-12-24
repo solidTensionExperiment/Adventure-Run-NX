@@ -18,7 +18,7 @@
 //   Hold - and + together for 2 s for the port's menu (port_menu.cpp); on the N64 controller, Z or ZR and Start.
 // settings.ini swap_ab=1 swaps A and B (by position instead of by label), not on the N64 controller.
 // A Beetle Battle, whose buttons are fixed in the game, has gas and brake where Standard has them: battle_buttons.
-// Wheel pattern: tilting the controller moves the analog stick as well while driving (steer_by_tilt).
+// A profile with the gyro on (src/main/bar_gyro.h): tilting the controller moves the analog stick while driving (measure_tilt).
 // Port 1 reads controller 1 *and* the handheld Joy-Cons, so handheld mode works.
 #include <algorithm>
 #include <atomic>
@@ -29,6 +29,7 @@
 
 #include <switch.h>
 
+#include "main/bar_gyro.h"
 #include "main/bar_rumble.hpp"
 
 #include "platform.h"
@@ -104,7 +105,11 @@ namespace {
         uint64_t logged_at = 0;
     };
     TiltPort g_tilt[4];
-    std::atomic<unsigned> g_wheel_ports{0};
+    std::atomic<uint32_t> g_gyro[4];                // bar::Gyro, packed; 0 for a player without one
+    std::atomic<bool> g_gyro_steers[4];
+    std::atomic<uint64_t> g_gyro_wanted[4];         // the page that shows the tilt was drawn then
+    std::atomic<int> g_gyro_degrees[4];             // in tenths; kNoTilt without a sensor
+    constexpr int kNoTilt = 10000;
 
     void follow_gravity(Motion& m) {
         HidSixAxisSensorState states[16];
@@ -154,8 +159,8 @@ namespace {
         }
     }
 
-    // The stick position (-80..80) that a port's tilt stands for.
-    int steer_by_tilt(int port, const PadState& pad, uint64_t now) {
+    // How far a port's controller is turned to the right, in degrees. False without a sensor.
+    bool measure_tilt(int port, const PadState& pad, uint64_t now, float& degrees) {
         TiltPort& t = g_tilt[port];
         const HidNpadIdType id = (HidNpadIdType)(HidNpadIdType_No1 + port);
         if (!t.started) {
@@ -197,24 +202,17 @@ namespace {
                 sensors++;
             }
         }
-        float degrees = 0.0f;
+        degrees = 0.0f;
         if (sensors != 0) {
             degrees = std::asin(std::clamp(sum / (float)sensors, -1.0f, 1.0f)) * 57.29578f;
         }
-        if (bar::nx::settings().wheel_invert != 0) {
-            degrees = -degrees;
-        }
-        constexpr float kLevel = 1.0f;   // degrees that still count as straight ahead
-        const float full = (float)bar::nx::settings().wheel_angle;
-        const float turned = std::clamp((std::fabs(degrees) - kLevel) / (full - kLevel), 0.0f, 1.0f);
-        const int stick = (int)std::lround(std::copysign(turned * (float)kAnalogMax, degrees));
         if (now - t.logged_at >= 15000000000ull) {
             t.logged_at = now;
             const Motion& m = t.sensor[first < 0 ? 0 : first];
-            std::printf("[bar-nx] wheel: port %d style %X, %d sensor(s), gravity %.2f %.2f %.2f, tilt %.1f deg, stick %d\n",
-                        port + 1, (unsigned)style, sensors, m.gx, m.gy, m.gz, degrees, stick);
+            std::printf("[bar-nx] gyro: port %d style %X, %d sensor(s), gravity %.2f %.2f %.2f, tilt %.1f deg\n",
+                        port + 1, (unsigned)style, sensors, m.gx, m.gy, m.gz, degrees);
         }
-        return stick;
+        return sensors != 0;
     }
 
     void stop_tilt(int port) {
@@ -434,6 +432,24 @@ namespace {
         return value < 0 ? -std::min(beyond, 100) : std::min(beyond, 100);
     }
 
+    // The stick's x with what the tilt adds to it, or instead of it. The N64 controller has no sensors that are read.
+    int with_gyro(int port, const PadState& pad, uint64_t now, int x) {
+        const uint32_t packed = g_n64[port].connected ? 0 : g_gyro[port].load(std::memory_order_relaxed);
+        const bool steers = packed != 0 && g_gyro_steers[port].load(std::memory_order_relaxed);
+        const bool shown = packed != 0 && now - g_gyro_wanted[port].load(std::memory_order_relaxed) < 500000000ull;
+        if (!steers && !shown) {
+            stop_tilt(port);
+            g_gyro_degrees[port].store(kNoTilt, std::memory_order_relaxed);
+            return x;
+        }
+        float degrees = 0.0f;
+        const bool there = measure_tilt(port, pad, now, degrees);
+        g_gyro_degrees[port].store(there ? (int)std::lround(degrees * 10.0f) : kNoTilt, std::memory_order_relaxed);
+        if (!steers || !there) return x;
+        const bar::Gyro gyro = bar::Gyro::unpack(packed);
+        return std::clamp((gyro.stick ? x : 0) + gyro.steer(degrees), -kAnalogMax, kAnalogMax);
+    }
+
     uint64_t sample(int port, PadState& pad, uint64_t now) {
         if (!connected(port)) {
             return 0;
@@ -467,11 +483,7 @@ namespace {
 
         const HidAnalogStickState left = n64.connected ? n64.stick : padGetStickPos(&pad, 0);
         int x = scale_axis(left.x);
-        if (g_wheel_ports.load(std::memory_order_relaxed) & (1u << port)) {
-            x = std::clamp(x + steer_by_tilt(port, pad, now), -kAnalogMax, kAnalogMax);
-        } else {
-            stop_tilt(port);
-        }
+        x = with_gyro(port, pad, now, x);
         const int y = scale_axis(left.y);   // libnx and the N64 both report up as positive
         const HidAnalogStickState right = n64.connected ? HidAnalogStickState{} : padGetStickPos(&pad, 1);
         const int rx = right_axis(right.x), ry = right_axis(right.y);
@@ -682,8 +694,17 @@ void bar::nx::rumble_silence(bool silent) {
 }
 
 // src/main/bar_controller.cpp, at every controller read of the game.
-extern "C" void bar_nx_set_wheel_ports(unsigned ports) {
-    g_wheel_ports.store(ports, std::memory_order_relaxed);
+extern "C" void bar_nx_set_gyro(int port, uint32_t gyro, int steers) {
+    if (port < 0 || port >= 4) return;
+    g_gyro[port].store(gyro, std::memory_order_relaxed);
+    g_gyro_steers[port].store(steers != 0, std::memory_order_relaxed);
+}
+
+// src/main/bar_menus.cpp, each time it draws the gyro's page: the tilt in tenths of a degree, 10000 without a sensor.
+extern "C" int bar_nx_tilt(int port) {
+    if (port < 0 || port >= 4) return kNoTilt;
+    g_gyro_wanted[port].store(armTicksToNs(armGetSystemTick()), std::memory_order_relaxed);
+    return g_gyro_degrees[port].load(std::memory_order_relaxed);
 }
 
 // The same file: which controller a port has, and the right stick as buttons.

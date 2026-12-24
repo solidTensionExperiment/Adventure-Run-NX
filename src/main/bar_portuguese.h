@@ -11,6 +11,7 @@ namespace bar::portuguese {
 
 bool chosen(uint8_t* rdram);
 bool title(uint8_t* rdram, recomp_context* ctx, const char* text);
+bool draw_title(uint8_t* rdram, recomp_context* ctx, const char* text);     // in any language
 void texture_loaded(uint8_t* rdram, uint32_t texture);
 void picture_loaded(uint8_t* rdram, uint32_t picture);
 void battle_words(std::vector<float>& white, const pad_picture::BattleParts::Word* words);

@@ -108,6 +108,7 @@ add_executable(bar_hosttest
     ${ROOT}/src/main/bar_controller.cpp
     ${ROOT}/src/main/bar_menus.cpp
     ${ROOT}/src/main/bar_portuguese.cpp
+    ${ROOT}/src/main/bar_text.cpp
     ${ROOT}/src/main/bar_accents.cpp
     ${ROOT}/src/main/bar_rumble.cpp
     ${ROOT}/src/main/bar_camera.cpp

@@ -124,17 +124,20 @@ namespace {
         return g_rdram != nullptr && address >= 0x80000000u && address < 0x88000000u ? *(int32_t*)(g_rdram + (address & 0x1FFFFFFF)) : -1;
     }
     // BAR_HOSTTEST_KEYS="<KEY>[*<seconds held>][~<seconds after>] ...": pressed one after the other once the route is
-    // through (and BAR_HOSTTEST_KEYS_AT seconds have gone by), "." for none. A picture of each result, key_<nn>.ppm, goes
+    // through (and BAR_HOSTTEST_KEYS_AT seconds have gone by), "." for none.
+    // A picture of each result (not with a "-" before the key), key_<nn>.ppm, goes
     // to BAR_HOSTTEST_FRAMES, and after the last one the run ends.
     u64 timed_keys(double now) {
-        struct Key { u64 buttons; double hold, after; };
+        struct Key { u64 buttons; double hold, after; bool picture; };
         static const std::vector<Key> keys = [] {
             std::vector<Key> parsed;
             const char* env = std::getenv("BAR_HOSTTEST_KEYS");
-            for (const std::string& item : split(env != nullptr ? env : "", ' ')) {
+            for (std::string item : split(env != nullptr ? env : "", ' ')) {
                 if (item.empty()) continue;
+                const bool picture = item[0] != '-';
+                if (!picture) item.erase(0, 1);
                 const std::vector<std::string> wait = split(item, '~'), hold = split(wait[0], '*');
-                Key key{0, hold.size() > 1 ? std::atof(hold[1].c_str()) : 0.2, wait.size() > 1 ? std::atof(wait[1].c_str()) : 0.8};
+                Key key{0, hold.size() > 1 ? std::atof(hold[1].c_str()) : 0.2, wait.size() > 1 ? std::atof(wait[1].c_str()) : 0.8, picture};
                 if (hold[0] != ".") for (const std::string& name : split(hold[0], '+')) key.buttons |= button_bit(name);
                 parsed.push_back(key);
             }
@@ -146,7 +149,7 @@ namespace {
         if (i >= keys.size() || (at != nullptr && now < std::atof(at))) return 0;
         if (since < 0.0) since = now;
         if (now - since >= keys[i].hold + keys[i].after) {
-            bar_hosttest_picture((int)i, i + 1 == keys.size());
+            if (keys[i].picture || i + 1 == keys.size()) bar_hosttest_picture((int)i, i + 1 == keys.size());
             since = now;
             if (++i >= keys.size()) return 0;
         }

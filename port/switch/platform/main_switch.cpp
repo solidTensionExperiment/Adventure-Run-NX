@@ -291,6 +291,7 @@ namespace {
             std::printf("[bar-nx] operation mode: %s (%llu ms)\n",
                         appletGetOperationMode() == AppletOperationMode_Handheld ? "handheld" : "docked",
                         ms_since_boot());
+            bar::nx::video_mode_poll();
         } else if (type == AppletHookType_OnResume) {
             std::printf("[bar-nx] resumed (%llu ms)\n", ms_since_boot());
         }

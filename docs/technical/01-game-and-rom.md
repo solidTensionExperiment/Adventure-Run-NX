@@ -76,7 +76,8 @@ else                         { D_8002F250 = 1; osViSwapBuffer(...); }         //
 
 `D_8001F7C4` counts retraces since the last frame was released. **The field is one less than the
 frame length in fields** — it ships as `0`, so a frame lasts one field (60 Hz) and nothing is ever
-deferred. Writing `1` gives 30 Hz; `2` gives 20 Hz.
+deferred. Writing `1` gives 30 Hz; `2` gives 20 Hz. The Switch build writes it in races and battles for its *Frame Rate*: always 1 for 30, and 1 for one frame of
+three for 45 (`src/main/os_unimpl_stubs.cpp`; the game's steps follow the time that passes, `BAR_DBG_DT=1`).
 
 Two properties make this the game's own correct pacing knob, and one property makes it insufficient
 on its own:
@@ -138,7 +139,7 @@ Offsets in the `selection` module (section 167; `D_selection_00400000` + offset 
 | `0x20A7C` | button names, `char*[3 languages][15]`; their strings fill 644 bytes from `0x1E484` |
 | `0x204D0` | pattern names, `char*[3][4]` |
 
-Whatever has two entries here serves players 1 and 2 only, and so does *Setup Controller*; the Switch build extends it to four
+Whatever has two entries here serves players 1 and 2 only, and so does *Setup Controller*; the Switch build can extend it to four
 ([07 — rule S](07-codegen-fixups-and-patches.md#rule-s--setup-controller-for-players-3-and-4)).
 
 Two quirks of the original: reading the pak makes the **Custom** map active whatever the pattern is, and

@@ -192,6 +192,7 @@ report still gives module+offset, which resolves offline.
 | `BAR_DBG_FRUSTUM=1` | Every perspective frustum built (destination, six parameters, aspect), and once, what the adjustment did |
 | `BAR_DBG_SLIDE=1` | The menu page-transition / film-roll trace |
 | `BAR_DBG_DIV=1` | The whole-frame divider `D_8001F7C0` alongside the game state |
+| `BAR_DBG_TEXT=1` | Switch build and host test: every text with its place, and `OUTSIDE`/`OVERLAP` for one that leaves its box or covers another; `words` adds the widths of all translations |
 | `BAR_AUDIO_DBG=1` | Peak sample magnitude and saturation count |
 | `BAR_AUDIO_CAPTURE=<path>` | Dump the raw untransformed received audio stream for offline analysis. Playback is unaffected, so the player can still hear what is being recorded. The banner prints the sample rate, because the dump is **headerless** stereo s16 and nothing else records it |
 | `BAR_AUDIO_CAPTURE_MB=<n>` | Capture cap in MB (default 16). The capture starts at the **first audio callback**, so the budget is spent on the launcher and menus before the player reaches whatever they are recording — 16 MB is only ~2 minutes at 48 kHz, which is not enough to reach a specific spot on a specific course |

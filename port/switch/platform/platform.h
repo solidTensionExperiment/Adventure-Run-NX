@@ -15,7 +15,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1.3";
+inline const char* const kPortVersion = "1.1.4";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -24,16 +24,29 @@ inline const std::filesystem::path& data_dir() {
     return dir;
 }
 
+// Options > Video > More Options: kept twice, for handheld mode and for the dock; the one that applies changes with the
+// console (settings_switch.cpp).
+enum VideoMode { kHandheldMode = 0, kDockedMode = 1, kVideoModes = 2 };
+struct VideoSettings {
+    // GLideN64 UseNativeResolutionFactor: N times the N64's 320x240 (3 = 960x720, the height of the
+    // 720p screen), 0 = the screen's resolution.
+    int resolution = 3;
+    // The most frames a second of a race, a battle or a demo: 30, 45 or 60 (os_unimpl_stubs.cpp, bar_frame_length).
+    int frame_rate = 60;
+    // 1 = races in GLideN64's 16:9 mode (the menus stay as below); needs resolution 1 or more.
+    // PORT-NOTES.md, "Widescreen races".
+    int widescreen = 1;
+    // Smooths the edges of the 3D scene (anti_alias.cpp).
+    int antialias = 1;
+    // 1 = use <data dir>/hd_textures.bin when it is there (scripts/make-hd-textures.py).
+    int hd_textures = 1;
+    // A beta. The picture as on an old television, or clearer: 0 = off, 1 to 5 (screen_filter.cpp).
+    int shader = 0;
+};
+
 // sdmc:/switch/BeetleAdventureRacing/settings.ini, written with defaults on the first run.
 struct Settings {
-    // GLideN64 UseNativeResolutionFactor: N times the N64's 320x240 (3 = 960x720, the height of the
-    // 720p screen), 0 = the screen's resolution. Renamed from resolution_factor (whose default was 0)
-    // so that existing settings files pick up the new default.
-    int resolution = 3;
-    // 1 = races in GLideN64's 16:9 mode (the menus stay as below); needs resolution 1 or more.
-    // PORT-NOTES.md, "Widescreen races". On by default since settings version 2: a file written by an
-    // earlier build (which wrote widescreen=0, the old default) has its value ignored once.
-    int widescreen = 1;
+    VideoSettings video[kVideoModes] = {{.resolution = 3}, {.resolution = 4}};
     // 16:9 races: 1 = the HUD pinned to the screen's side edges, 0 = the HUD in the middle 4:3.
     int hud_edges = 1;
     // The menus (and races with widescreen=0): 0 = the original 4:3 picture, 1 = stretched to 16:9.
@@ -47,17 +60,8 @@ struct Settings {
     int bilinear = 1;
     // 1 = swap N64 A/B onto the Switch's B/A buttons (by position instead of by label).
     int swap_ab = 0;
-    // The Wheel controller pattern: how many degrees of tilt are full lock, and 1 = steer the other way.
-    int wheel_angle = 25;
-    int wheel_invert = 0;
     // Each player's vibration in percent (the N64's Rumble Pak), 0 = off.
     int rumble_1 = 100, rumble_2 = 100, rumble_3 = 100, rumble_4 = 100;
-    // Smooths the edges of the 3D scene (anti_alias.cpp).
-    int antialias = 1;
-    // 1 = use <data dir>/hd_textures.bin when it is there (scripts/make-hd-textures.py).
-    int hd_textures = 1;
-    // A beta. The picture as on an old television, or clearer: 0 = off, 1 to 5 (screen_filter.cpp).
-    int shader = 0;
     // How far away things are still drawn, in percent of the N64's (src/main/bar_frustum.cpp).
     int draw_distance = 150;
     // "gliden64.<Option>=<integer>" lines: any GLideN64 option (Video-GLideN64 section) set over the
@@ -66,10 +70,14 @@ struct Settings {
 };
 const Settings& settings();
 void load_settings();
-// `resolution` as the game's Options menu last set it (any thread; settings() keeps what the game
-// started with until the main thread saves the change).
+// What of it can change while the game runs, from the game's menus and the port's (any thread; settings() keeps what the
+// game started with until the main thread saves the change). The picture's are those of the mode the console is in.
+VideoMode video_mode();
+// Main thread: whether the console has been put into the dock or taken out of it.
+void video_mode_poll();
 int resolution_now();
-// The others that change while the game runs: from the port's menu, and the vibration also in Options > Controller.
+int frame_rate_now();
+void set_frame_rate(int frames);
 int rumble_now(int port);
 void set_rumble(int port, int percent);
 bool antialias_now();

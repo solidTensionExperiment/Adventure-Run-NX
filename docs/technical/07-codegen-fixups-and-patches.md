@@ -225,11 +225,11 @@ value), so the PC build plays as before.
 | Hook | Where | Effect on the Switch |
 |---|---|---|
 | tables | top of `__entrypoint_func_selection_400000` | the pattern masks, the default Custom map and the button names of the freshly loaded module |
-| loaded | before each return of `func_selection_00416FF4` | settings read from the Controller Pak: Trigger becomes Standard, an unchanged Custom map becomes the new default, and the race's masks follow the pattern (the game always takes the Custom map here) |
-| step | `func_selection_00410614`, label `L_83C106EC` | Trigger is skipped in both directions |
-| chosen | before each return of the same function | the race's masks follow the pattern on screen; X switches the vibration |
+| loaded | before each return of `func_selection_00416FF4` | settings read from the Controller Pak: Trigger becomes Standard, Wheel becomes Standard with the gyro on, an unchanged Custom map becomes the new default, and the race's masks follow the pattern (the game always takes the Custom map here) |
+| step | `func_selection_00410614`, label `L_83C106EC` | goes through the profiles of the player's controller: Standard and three Customs, with the N64 controller Trigger too. For the game each Custom is its pattern 3 |
+| chosen | before each return of the same function | the race's masks follow the profile on screen; X switches the vibration, Y the gyro, whose page (rule M's file) opens |
 | label | top of the 16 functions that draw one button's line and action | draws it for the Switch controller instead; with the N64 controller the game draws its own |
-| pedals | `func_plyr_00401484`, after `0x83101864` | Wheel does not take gas and brake from the stick, unless the player (`$a0`, passed since 0.5.9) has the N64 controller |
+| pedals | `func_plyr_00401484`, after `0x83101864` | the stick never takes gas and brake: nobody has the Wheel pattern any more (since 1.1.4) |
 | picture | `uvParseBlit`, after `_uvParseUVBT` | the controller in the pictures of the controller screen, the Custom list and the Beetle Battle page (`bar_pad_picture.cpp`) |
 
 `step` and `pedals` are anchored on addresses or register use, the others on names. The tables hook
@@ -322,6 +322,9 @@ other than the Switch they change nothing.
 | texture, title | return of `func_uvtextureld_rom_004002E8`, `L_83C14648` in `func_selection_00413FC4` | the title has a texture for "1" and one for "2" (UVTX `0x5B6`, `0x5B7`) |
 | sound | top of `func_snd_00400EA0` | the page calls it with 1 - port |
 
+Since 1.1.4 `bar_next_port` offers players 1 and 2 only, as the original does: 3 and 4 play in Beetle Battles alone, whose buttons are fixed. The hooks stay; the
+choice of players is one function.
+
 What each table is was read from the code, not from the decomp's sources: an *inference* that the host runs in the
 [port's notes](../../port/switch/PORT-NOTES.md#setup-controller-for-four-players-060) agree with. The game's lists of the patterns (`gGameSettings + 0x7050`) and of the
 masks a race reads (`+0x6FC0`) have four entries already.
@@ -348,10 +351,16 @@ between two frames in every screen, with nothing but the loop on its native stac
 
 #### Rule W — Portuguese
 
-Marked `BAR WORDS:`, into `src/main/bar_portuguese.cpp`; the Switch build only.
+Marked `BAR WORDS:`, into `src/main/bar_portuguese.cpp` and `src/main/bar_text.cpp`; the Switch build only.
 
-* `ctx->r5 = bar_font_text(rdram, string, font)` at the top of `_uvFontStrWidth`, and the same with `$a2` and the module's current font at the top of `uvFontPrintStr`. It gives
+* `ctx->r5 = bar_font_text(rdram, string, font)` at the top of `_uvFontStrWidth`, and `bar_font_print(rdram, ctx)` at the top of `uvFontPrintStr`, which does the same with `$a2` and the module's current font. It gives
   the string's translation, in a buffer above the N64's memory, or the string itself. Both, so that a centred text is measured in the language it is drawn in.
+* `bar_font_print` also measures the text. One that is wider than its card, or that starts inside and leaves it at the right, is printed with a smaller scale
+  (`uvfont_rom` + `0x9DC`, `0x9E0`, kept with each text of the queue); `bar_font_printed(rdram)` before the function's return puts the module's scale back. The card
+  comes from `bar_menus_card` in `src/main/bar_menus.cpp`: the pause's dark box and the slide of the menus; elsewhere nothing is changed.
+* `bar_font_sprite(rdram, message)` at the top of `uvFontMsgGenDlist`, which draws one text of the queue. The scale alone does nothing: the module's one sprite
+  (`0x980`) has the attributes `0x0001` and the sprite library scales only with `SP_SCALE` (`0x10`), which the game never sets. The hook sets it for the texts made smaller
+  and clears it for the rest. First tried without: the text began at its new place at full size and was cut off (host run `s_en`, 2026-12-23).
 * `bar_font_loaded(rdram, ctx)` before the return of `func_uvfontld_rom_00400050`: the font gets the letters with accents.
 
 For the game the language stays English. A fourth column in its tables was looked at first: every text is reached through `table[language]`, in twelve modules, and a

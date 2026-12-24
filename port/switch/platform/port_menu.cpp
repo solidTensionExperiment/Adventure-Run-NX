@@ -33,12 +33,13 @@ extern "C" void bar_nx_set_resolution(int factor);      // settings_switch.cpp
 namespace {
     using namespace bar::nx;
 
-    enum Kind { kRumble, kAntialias, kHdTextures, kResolution, kShaders, kAspect, kSave, kLoad, kClose };
+    enum Kind { kRumble, kAntialias, kHdTextures, kResolution, kFrameRate, kShaders, kAspect, kSave, kLoad, kClose };
     struct Row { Kind kind; int port; };
 
     std::atomic<bool> g_open{false};
     std::vector<Row> g_rows;
     int g_selected = 0;
+    VideoMode g_mode = kHandheldMode;   // whose picture settings are shown
     bool g_asked_to_close = false;      // the first of the two presses
     bool g_have_hd = false;
     // Which page is open, and on the slots' pages what is going on there.
@@ -61,7 +62,7 @@ namespace {
     // ---- The picture ------------------------------------------------------------------------------
     constexpr uint32_t kYellow = 0xFF1FC7FAu, kText = 0xFFE6E6E6u, kBlue = 0xFFF0D010u, kGrey = 0xFF9A8A80u;
     constexpr uint32_t kSelected = 0xFF8C4A2Au, kRed = 0xFF6060FFu, kOrange = 0xFF1E7FFFu, kGreen = 0xFF70E080u;
-    constexpr int kPanel = 820, kTop = 90, kBottom = 122;
+    constexpr int kPanel = 820, kTop = 104, kBottom = 122;
     const char* const kProject[] = {"github.com", "solidTensionExperiment", "Adventure-Run-NX"};
 
     void rect(std::vector<uint32_t>& p, int stride, int x, int y, int w, int h, uint32_t colour) {
@@ -148,8 +149,9 @@ namespace {
     void draw() {
         if (g_page == Page::Save || g_page == Page::Load) return draw_slots();
         if (g_page == Page::Ready) return draw_ready();
+        g_mode = video_mode();
         const GameFont& font = game_font();
-        // With four players there are twelve rows, which have to be lower for the menu to fit.
+        // With four players there are thirteen rows, which have to be lower for the menu to fit.
         const int kRowHeight = std::min(58, (kMenuScreenHeight - 16 - kTop - kBottom) / (int)g_rows.size());
         const int width = kPanel, height = kTop + (int)g_rows.size() * kRowHeight + kBottom;
         std::vector<uint32_t> p = panel(width, height);
@@ -159,7 +161,9 @@ namespace {
         const auto centred = [&](float y, float size, uint32_t colour, const std::string& s) {
             text(((float)width - font.width(s, size)) * 0.5f, y, size, colour, s);
         };
-        centred(32.0f, 32.0f, kYellow, in_language("PORT MENU", "MENU DO PORT"));
+        centred(26.0f, 32.0f, kYellow, in_language("PORT MENU", "MENU DO PORT"));
+        centred(70.0f, 17.0f, kBlue, g_mode == kDockedMode ? in_language("Video options of Docked Mode", "Op\xE7\xF5""es de v\xED""deo do Modo Dock")
+                                                           : in_language("Video options of Handheld Mode", "Op\xE7\xF5""es de v\xED""deo do Modo Port\xE1til"));
         constexpr float kSize = 21.0f, kValueRight = kPanel - 48.0f;
         for (size_t i = 0; i < g_rows.size(); i++) {
             const Row& row = g_rows[i];
@@ -198,6 +202,10 @@ namespace {
                     value = std::string("< ") + (portuguese_now() ? kNomes : kNames)[std::clamp(resolution_now(), 0, 4)] + " >";
                     break;
                 }
+                case kFrameRate:
+                    name = in_language("Frame Rate", "Quadros por Segundo");
+                    value = "< " + std::to_string(frame_rate_now()) + " FPS >";
+                    break;
                 case kShaders:
                     name = "Shaders - Beta";
                     value = std::string("< ") + screen_filter_name(screen_filter_now()) + " >";
@@ -314,6 +322,9 @@ namespace {
             case kResolution:       // the same as in the game's Options
                 bar_nx_set_resolution((std::clamp(resolution_now(), 0, 4) + (resolution_now() == 0 ? 2 : -1) + step + 4) % 4 + 1);
                 break;
+            case kFrameRate:
+                set_frame_rate(30 + (((frame_rate_now() - 30) / 15 + step + 3) % 3) * 15);
+                break;
             case kShaders:
                 set_screen_filter((screen_filter_now() + step + kScreenFilters) % kScreenFilters);
                 break;
@@ -341,6 +352,7 @@ void bar::nx::port_menu_show(unsigned players, unsigned keys, uint64_t now) {
     g_rows.push_back({kAntialias, 0});
     g_rows.push_back({kHdTextures, 0});
     g_rows.push_back({kResolution, 0});
+    g_rows.push_back({kFrameRate, 0});
     g_rows.push_back({kShaders, 0});
     g_rows.push_back({kAspect, 0});
     g_rows.push_back({kClose, 0});
@@ -413,6 +425,7 @@ void bar::nx::port_menu_tick() {
         game_slots_tick();
         return;
     }
+    if (g_page == Page::Main && g_mode != video_mode()) draw();     // into the dock, or out of it
     if (g_step != Step::Saving && g_step != Step::Loading) {
         return;
     }

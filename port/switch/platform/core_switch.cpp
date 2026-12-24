@@ -358,7 +358,7 @@ void bar::nx::seed_gliden64_config() {
     set_param(general, "ScreenWidth", int_param(screen_width()), false);
     set_param(general, "ScreenHeight", int_param(screen_height()), false);
     set_param(general, "VerticalSync", bool_param(true), false);
-    set_param(gliden, "UseNativeResolutionFactor", int_param(s.resolution), false);
+    set_param(gliden, "UseNativeResolutionFactor", int_param(resolution_now()), false);
     // The menus' mode to start with: 1 = 4:3, 0 = stretched. render_gliden64.cpp switches to 3
     // (adjust: 3D widened to 16:9, 2D kept at its proportions) while racing.
     set_param(gliden, "AspectRatio", int_param(s.stretch != 0 ? 0 : 1), false);

@@ -127,6 +127,7 @@ add_executable(BeetleAdventureRacing
     ${ROOT}/src/main/bar_controller.cpp
     ${ROOT}/src/main/bar_menus.cpp
     ${ROOT}/src/main/bar_portuguese.cpp
+    ${ROOT}/src/main/bar_text.cpp
     ${ROOT}/src/main/bar_accents.cpp
     ${ROOT}/src/main/bar_rumble.cpp
     ${ROOT}/src/main/bar_camera.cpp
@@ -191,7 +192,7 @@ nx_generate_nacp(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/BeetleAdventureRacing.nacp
     NAME "Adventure Run NX"
     AUTHOR "beetle-adventure-racing-recomp"
-    VERSION "1.1.3"
+    VERSION "1.1.4"
 )
 nx_create_nro(BeetleAdventureRacing_nro
     TARGET BeetleAdventureRacing

@@ -3,6 +3,9 @@
 // A plain key=value file. Missing keys keep their defaults (platform.h), unknown keys are ignored,
 // and the file is rewritten with every key on each start, so new options show up in it - and when the
 // game's own menus change one (src/main/bar_menus.cpp).
+//
+// What the picture looks like is there twice, "handheld.<key>" and "docked.<key>": the console's mode says which one
+// applies and which one the menus show and change.
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -13,6 +16,8 @@
 #include <sstream>
 #include <string>
 
+#include <switch.h>
+
 #include "platform.h"
 #include "platform_filters.h"
 
@@ -22,11 +27,11 @@ namespace {
     bar::nx::Settings g_settings;
     // What can change while the game runs, as it is now, and whether the file still has the value before (the game's
     // thread or the port's menu sets them, the main thread saves).
-    std::atomic<int> g_resolution{3};
+    std::atomic<int> g_video[bar::nx::kVideoModes][6];      // in the order of kVideoKeys
+    std::atomic<int> g_mode{bar::nx::kHandheldMode};
     std::atomic<int> g_rumble[4]{{100}, {100}, {100}, {100}};
     std::atomic<int> g_rumble_on[4]{{100}, {100}, {100}, {100}};     // the last one above 0, for X in the game
-    std::atomic<bool> g_antialias{true}, g_hd_textures{true}, g_widescreen{true}, g_auto_clock{true}, g_portuguese{false};
-    std::atomic<int> g_shader{0};
+    std::atomic<bool> g_auto_clock{true}, g_portuguese{false};
     std::atomic<unsigned> g_video_changes{0};
     std::atomic<bool> g_unsaved{false};
 
@@ -45,11 +50,6 @@ namespace {
     };
 
     const Key kKeys[] = {
-        {"resolution", &bar::nx::Settings::resolution, 0, 4,
-         "Rendering resolution, also Options > Resolution in the game: 1 = Low, N64 320x240 (fastest), 2 = Medium, 640x480,"
-         " 3 = High, 960x720, 4 = Very High, 1280x960; only here: 0 = the screen's"},
-        {"widescreen", &bar::nx::Settings::widescreen, 0, 1,
-         "1 = races, battles, intro and demo in 16:9 (the menus stay as below), 0 = everything in the original 4:3; also in the port's menu"},
         {"hud_edges", &bar::nx::Settings::hud_edges, 0, 1,
          "16:9 races: 1 = the HUD at the screen edges, 0 = the HUD in the middle 4:3"},
         {"stretch", &bar::nx::Settings::stretch, 0, 1, "Menus: 0 = original 4:3 picture, 1 = stretched to fill the screen"},
@@ -59,32 +59,58 @@ namespace {
          " first when it sets them for this title. Also in Options, More Options"},
         {"bilinear", &bar::nx::Settings::bilinear, 0, 1, "1 = standard bilinear filtering, 0 = N64 3-point"},
         {"swap_ab", &bar::nx::Settings::swap_ab, 0, 1, "1 = swap the A and B buttons"},
-        {"wheel_angle", &bar::nx::Settings::wheel_angle, 10, 80,
-         "Wheel controller pattern: tilt in degrees for full steering lock (smaller = more sensitive)"},
-        {"wheel_invert", &bar::nx::Settings::wheel_invert, 0, 1, "Wheel controller pattern: 1 = tilt steers the other way"},
         {"rumble_1", &bar::nx::Settings::rumble_1, 0, 100,
          "Vibration, as with a Rumble Pak, of player 1: strength in percent, 0 = off. Also in the port's menu (- and + for a second)"},
         {"rumble_2", &bar::nx::Settings::rumble_2, 0, 100, "The same for player 2"},
         {"rumble_3", &bar::nx::Settings::rumble_3, 0, 100, "The same for player 3"},
         {"rumble_4", &bar::nx::Settings::rumble_4, 0, 100, "The same for player 4"},
-        {"antialias", &bar::nx::Settings::antialias, 0, 1,
-         "1 = smooth the edges of the 3D picture, 0 = leave them as drawn; also in Options, More Options"},
-        {"hd_textures", &bar::nx::Settings::hd_textures, 0, 1,
-         "1 = use the HD textures in hd_textures.bin when it is there; also in Options, More Options"},
-        {"shader", &bar::nx::Settings::shader, 0, bar::nx::kScreenFilters - 1,
-         "Beta, it can cause glitches and slowdowns: 0 = off, 1 = PVM Monitor, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
-         " 5 = HD Vivid; also in Options, More Options, and in the port's menu"},
         {"portuguese", &bar::nx::Settings::portuguese, 0, 1,
          "1 = Portuguese (Brazil) instead of English; also in Options, Language"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
          "How far away trees, fences and hills appear, in percent: 100 = as on the N64; more costs speed"},
     };
 
+    enum { kResolution, kFrameRate, kWidescreen, kAntialias, kHdTextures, kShader, kVideoKeyCount };
+    struct VideoKey {
+        const char* name;
+        int bar::nx::VideoSettings::* field;
+        int min, max;
+        const char* help;
+    };
+    const VideoKey kVideoKeys[kVideoKeyCount] = {
+        {"resolution", &bar::nx::VideoSettings::resolution, 0, 4,
+         "Rendering resolution: 1 = Low, N64 320x240 (fastest), 2 = Medium, 640x480, 3 = High, 960x720, 4 = Very High, 1280x960;"
+         " only here: 0 = the screen's"},
+        {"frame_rate", &bar::nx::VideoSettings::frame_rate, 30, 60, "The most frames a second in races and battles: 30, 45 or 60"},
+        {"widescreen", &bar::nx::VideoSettings::widescreen, 0, 1,
+         "1 = races, battles, intro and demo in 16:9 (the menus stay as above), 0 = everything in the original 4:3"},
+        {"antialias", &bar::nx::VideoSettings::antialias, 0, 1, "1 = smooth the edges of the 3D picture, 0 = leave them as drawn"},
+        {"hd_textures", &bar::nx::VideoSettings::hd_textures, 0, 1, "1 = use the HD textures in hd_textures.bin when it is there"},
+        {"shader", &bar::nx::VideoSettings::shader, 0, bar::nx::kScreenFilters - 1,
+         "Beta, it can cause glitches and slowdowns: 0 = off, 1 = PVM Monitor, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
+         " 5 = HD Vivid"},
+    };
+    const char* const kModeNames[bar::nx::kVideoModes] = {"handheld", "docked"};
+
+    std::atomic<int>& video(int key) { return g_video[g_mode.load(std::memory_order_relaxed)][key]; }
+    int video_now(int key) { return video(key).load(std::memory_order_relaxed); }
+    void set_video(int key, int value) {
+        video(key).store(value, std::memory_order_relaxed);
+        video_changed();
+    }
+    int near_rate(int frames) { return frames < 38 ? 30 : frames < 53 ? 45 : 60; }
+    int console_mode() {
+        return appletGetOperationMode() == AppletOperationMode_Handheld ? bar::nx::kHandheldMode : bar::nx::kDockedMode;
+    }
+
+    // The old Wheel pattern's two keys, until 1.1.3: the profile that comes from it gets them (src/main/bar_controller.cpp).
+    int g_wheel_angle = 25, g_wheel_invert = 0;
+
     int bar::nx::Settings::* const kRumble[4] = {&bar::nx::Settings::rumble_1, &bar::nx::Settings::rumble_2,
                                                  &bar::nx::Settings::rumble_3, &bar::nx::Settings::rumble_4};
 
-    // "controls.<switch|n64>.<player>=<pattern> <nine masks in hex>" (src/main/bar_controller.cpp); only for a player
-    // who has used the N64 controller.
+    // "controls.<switch|n64>.<player>=<numbers in hex>": the profile, the three Custom maps and the gyro of each profile
+    // (src/main/bar_controller.cpp). Until 1.1.3 there were ten numbers, with one map.
     std::mutex g_controls_mutex;
     std::map<std::string, std::string> g_controls;
     const std::string kControlsPrefix = "controls.";
@@ -107,7 +133,8 @@ namespace {
     // version). Version 2 (0.5.0): widescreen 0 -> 1. Version 3 (0.5.4): wheel_angle 40 -> 25, for
     // files that still have the 40. Version 4 (0.5.9): rumble and vibration became one strength a player.
     // Version 5 (1.1.1): the shaders are back; a choice from before 1.0, not seen since, is not brought back.
-    constexpr int kSettingsVersion = 5;
+    // Version 6 (1.1.4): the picture's keys are there twice, with defaults of their own; the single ones of before are not read.
+    constexpr int kSettingsVersion = 6;
 
     void write_file() {
         std::ofstream out(bar::nx::data_dir() / "settings.ini", std::ios::trunc);
@@ -119,17 +146,35 @@ namespace {
         for (const Key& key : kKeys) {
             out << "\n# " << key.help << "\n" << key.name << "=" << g_settings.*key.field << "\n";
         }
+        out << "\n# The picture, for handheld mode and for the dock; also in Options > Video > More Options and in the port's menu,\n"
+               "# where the ones of the mode the console is in are shown.\n";
+        for (const VideoKey& key : kVideoKeys) {
+            out << "\n# " << key.help << "\n";
+            for (int mode = 0; mode < bar::nx::kVideoModes; mode++) {
+                out << kModeNames[mode] << "." << key.name << "=" << g_settings.video[mode].*key.field << "\n";
+            }
+        }
         out << "\n# Any GLideN64 option over the port's value, one per line: gliden64.<Option>=<integer>\n";
         for (const auto& [name, value] : g_settings.gliden64) {
             out << "gliden64." << name << "=" << value << "\n";
         }
         std::lock_guard lock{g_controls_mutex};
         if (!g_controls.empty()) {
-            out << "\n# Options > Controller for each kind of controller: the pattern and the Custom buttons\n";
+            out << "\n# Options > Controller for each kind of controller: the profile, the Custom buttons and the gyro\n";
         }
         for (const auto& [name, value] : g_controls) {
             out << name << "=" << value << "\n";
         }
+    }
+}
+
+namespace {
+    void log_video(int mode, const char* what) {
+        std::string line;
+        for (int key = 0; key < kVideoKeyCount; key++) {
+            line += std::string(" ") + kVideoKeys[key].name + "=" + std::to_string(g_video[mode][key].load(std::memory_order_relaxed));
+        }
+        std::printf("[bar-nx] settings: %s:%s%s\n", kModeNames[mode], line.c_str(), what);
     }
 }
 
@@ -168,10 +213,13 @@ void bar::nx::load_settings() {
                 fileVersion = std::atoi(value.c_str());
                 continue;
             }
-            if (name == "widescreen" && fileVersion < 2) {
+            if (name == "wheel_angle" && !value.empty()) {      // 40 was the default before version 3
+                const int angle = std::atoi(value.c_str());
+                if (fileVersion >= 3 || angle != 40) g_wheel_angle = angle;
                 continue;
             }
-            if (name == "wheel_angle" && fileVersion < 3 && std::atoi(value.c_str()) == 40) {
+            if (name == "wheel_invert") {
+                g_wheel_invert = std::atoi(value.c_str());
                 continue;
             }
             if (fileVersion < 4 && !value.empty() && name == "rumble") {
@@ -182,8 +230,14 @@ void bar::nx::load_settings() {
                 vibration = std::atoi(value.c_str()) != 0;
                 continue;
             }
-            if (name == "shader" && fileVersion < 5) {
-                continue;
+            const size_t dot = name.find('.');
+            for (int mode = 0; mode < kVideoModes && dot != std::string::npos && !value.empty(); mode++) {
+                if (name.compare(0, dot, kModeNames[mode]) != 0) continue;
+                for (const VideoKey& key : kVideoKeys) {
+                    if (name.compare(dot + 1, std::string::npos, key.name) == 0) {
+                        g_settings.video[mode].*key.field = std::clamp(std::atoi(value.c_str()), key.min, key.max);
+                    }
+                }
             }
             if (name.compare(0, kControlsPrefix.size(), kControlsPrefix) == 0) {
                 std::lock_guard lock{g_controls_mutex};
@@ -206,25 +260,26 @@ void bar::nx::load_settings() {
             }
         }
     }
-    g_resolution.store(g_settings.resolution, std::memory_order_relaxed);
+    g_mode.store(console_mode(), std::memory_order_relaxed);
+    for (int mode = 0; mode < kVideoModes; mode++) {
+        VideoSettings& v = g_settings.video[mode];
+        v.frame_rate = near_rate(v.frame_rate);
+        for (int key = 0; key < kVideoKeyCount; key++) g_video[mode][key].store(v.*kVideoKeys[key].field, std::memory_order_relaxed);
+    }
     for (int port = 0; port < 4; port++) {
         int& strength = g_settings.*kRumble[port];
         if (strength > 0) g_rumble_on[port].store(strength, std::memory_order_relaxed);
         if (!vibration) strength = 0;
         g_rumble[port].store(strength, std::memory_order_relaxed);
     }
-    g_antialias.store(g_settings.antialias != 0, std::memory_order_relaxed);
-    g_hd_textures.store(g_settings.hd_textures != 0, std::memory_order_relaxed);
-    g_widescreen.store(g_settings.widescreen != 0, std::memory_order_relaxed);
-    g_shader.store(g_settings.shader, std::memory_order_relaxed);
     g_auto_clock.store(g_settings.auto_clock != 0, std::memory_order_relaxed);
     g_portuguese.store(g_settings.portuguese != 0, std::memory_order_relaxed);
     write_file();
-    std::printf("[bar-nx] settings: resolution=%d widescreen=%d hud_edges=%d stretch=%d cpu_boost=%d auto_clock=%d shader=%d bilinear=%d"
-                " swap_ab=%d wheel_angle=%d wheel_invert=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d draw_distance=%d (file version %d)\n",
-                g_settings.resolution, g_settings.widescreen, g_settings.hud_edges, g_settings.stretch,
-                g_settings.cpu_boost, g_settings.auto_clock, g_settings.shader, g_settings.bilinear, g_settings.swap_ab, g_settings.wheel_angle, g_settings.wheel_invert,
-                g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.antialias, g_settings.hd_textures, g_settings.draw_distance, fileVersion);
+    std::printf("[bar-nx] settings: hud_edges=%d stretch=%d cpu_boost=%d auto_clock=%d bilinear=%d swap_ab=%d rumble=%d/%d/%d/%d"
+                " draw_distance=%d (file version %d)\n",
+                g_settings.hud_edges, g_settings.stretch, g_settings.cpu_boost, g_settings.auto_clock, g_settings.bilinear, g_settings.swap_ab,
+                g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.draw_distance, fileVersion);
+    for (int mode = 0; mode < kVideoModes; mode++) log_video(mode, mode == video_mode() ? " (now)" : "");
     bar_set_draw_distance(g_settings.draw_distance / 100.0f);
     for (const auto& [name, value] : g_settings.gliden64) {
         std::printf("[bar-nx] settings: gliden64.%s=%d\n", name.c_str(), value);
@@ -241,41 +296,31 @@ void bar::nx::set_rumble(int port, int percent) {
     g_unsaved.store(true);
 }
 
-bool bar::nx::antialias_now() {
-    return g_antialias.load(std::memory_order_relaxed);
+bar::nx::VideoMode bar::nx::video_mode() {
+    return (VideoMode)g_mode.load(std::memory_order_relaxed);
 }
 
-void bar::nx::set_antialias(bool on) {
-    g_antialias.store(on, std::memory_order_relaxed);
-    video_changed();
+void bar::nx::video_mode_poll() {
+    const int mode = console_mode();
+    if (g_mode.exchange(mode, std::memory_order_relaxed) == mode) return;
+    log_video(mode, " (the console's mode has changed)");
+    g_video_changes.fetch_add(1, std::memory_order_relaxed);
 }
 
-bool bar::nx::hd_textures_now() {
-    return g_hd_textures.load(std::memory_order_relaxed);
-}
+bool bar::nx::antialias_now() { return video_now(kAntialias) != 0; }
+void bar::nx::set_antialias(bool on) { set_video(kAntialias, on ? 1 : 0); }
 
-void bar::nx::set_hd_textures(bool on) {
-    g_hd_textures.store(on, std::memory_order_relaxed);
-    video_changed();
-}
+bool bar::nx::hd_textures_now() { return video_now(kHdTextures) != 0; }
+void bar::nx::set_hd_textures(bool on) { set_video(kHdTextures, on ? 1 : 0); }
 
-bool bar::nx::widescreen_now() {
-    return g_widescreen.load(std::memory_order_relaxed);
-}
+bool bar::nx::widescreen_now() { return video_now(kWidescreen) != 0; }
+void bar::nx::set_widescreen(bool on) { set_video(kWidescreen, on ? 1 : 0); }
 
-void bar::nx::set_widescreen(bool on) {
-    g_widescreen.store(on, std::memory_order_relaxed);
-    video_changed();
-}
+int bar::nx::screen_filter_now() { return video_now(kShader); }
+void bar::nx::set_screen_filter(int filter) { set_video(kShader, filter); }
 
-int bar::nx::screen_filter_now() {
-    return g_shader.load(std::memory_order_relaxed);
-}
-
-void bar::nx::set_screen_filter(int filter) {
-    g_shader.store(filter, std::memory_order_relaxed);
-    video_changed();
-}
+int bar::nx::frame_rate_now() { return video_now(kFrameRate); }
+void bar::nx::set_frame_rate(int frames) { set_video(kFrameRate, near_rate(frames)); }
 
 bool bar::nx::portuguese_now() {
     return g_portuguese.load(std::memory_order_relaxed);
@@ -295,23 +340,24 @@ unsigned bar::nx::video_changes() {
 }
 
 int bar::nx::resolution_now() {
-    return g_resolution.load(std::memory_order_relaxed);
+    return video_now(kResolution);
 }
 
 void bar::nx::settings_poll() {
+    video_mode_poll();
     if (g_unsaved.exchange(false)) {
-        g_settings.resolution = resolution_now();
         for (int port = 0; port < 4; port++) g_settings.*kRumble[port] = rumble_now(port);
-        g_settings.antialias = antialias_now() ? 1 : 0;
-        g_settings.hd_textures = hd_textures_now() ? 1 : 0;
-        g_settings.shader = g_shader.load(std::memory_order_relaxed);
-        g_settings.widescreen = widescreen_now() ? 1 : 0;
+        for (int mode = 0; mode < kVideoModes; mode++) {
+            for (int key = 0; key < kVideoKeyCount; key++) {
+                g_settings.video[mode].*kVideoKeys[key].field = g_video[mode][key].load(std::memory_order_relaxed);
+            }
+        }
         g_settings.auto_clock = auto_clock_now() ? 1 : 0;
         g_settings.portuguese = portuguese_now() ? 1 : 0;
         write_file();
-        std::printf("[bar-nx] settings: resolution=%d rumble=%d/%d/%d/%d antialias=%d hd_textures=%d shader=%d widescreen=%d auto_clock=%d saved\n", g_settings.resolution,
-                    g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3, g_settings.rumble_4, g_settings.antialias,
-                    g_settings.hd_textures, g_settings.shader, g_settings.widescreen, g_settings.auto_clock);
+        std::printf("[bar-nx] settings: rumble=%d/%d/%d/%d auto_clock=%d saved\n", g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3,
+                    g_settings.rumble_4, g_settings.auto_clock);
+        log_video(video_mode(), " saved");
     }
 }
 
@@ -321,8 +367,16 @@ extern "C" int bar_nx_resolution() {
 }
 
 extern "C" void bar_nx_set_resolution(int factor) {
-    g_resolution.store(factor, std::memory_order_relaxed);
-    video_changed();
+    set_video(kResolution, factor);
+}
+
+// src/main/os_unimpl_stubs.cpp, before every controller read of the game.
+extern "C" int bar_nx_frame_rate() {
+    return bar::nx::frame_rate_now();
+}
+
+extern "C" int bar_nx_old_wheel(int inverted) {
+    return inverted != 0 ? g_wheel_invert : g_wheel_angle;
 }
 
 extern "C" int bar_nx_option(int option) {
@@ -334,6 +388,8 @@ extern "C" int bar_nx_option(int option) {
         case 5: return bar::nx::auto_clock_now() ? 1 : 0;
         case 6: return bar::nx::clocks_taken() ? 1 : 0;
         case 7: return bar::nx::portuguese_now() ? 1 : 0;
+        case 8: return bar::nx::frame_rate_now();
+        case 9: return bar::nx::video_mode() == bar::nx::kDockedMode ? 1 : 0;
         default: {
             static const bool there = [] {
                 std::error_code error;
@@ -350,6 +406,7 @@ extern "C" void bar_nx_set_option(int option, int value) {
     if (option == 2) bar::nx::set_hd_textures(value != 0);
     if (option == 4) bar::nx::set_screen_filter(value);
     if (option == 5) bar::nx::set_auto_clock(value != 0);
+    if (option == 8) bar::nx::set_frame_rate(value);
     if (option == 7) {
         g_portuguese.store(value != 0, std::memory_order_relaxed);
         g_unsaved.store(true);
@@ -366,24 +423,22 @@ extern "C" void bar_nx_set_vibration(int port, int on) {
     bar::nx::set_rumble(port, on != 0 ? g_rumble_on[port].load(std::memory_order_relaxed) : 0);
 }
 
-extern "C" int bar_nx_controls_get(int kind, int port, uint32_t values[10]) {
+// Returns how many of the numbers there are, 0 for none.
+extern "C" int bar_nx_controls_get(int kind, int port, uint32_t* values, int most) {
     std::lock_guard lock{g_controls_mutex};
     const auto found = g_controls.find(controls_name(kind, port));
     if (found == g_controls.end()) {
         return 0;
     }
     std::istringstream in(found->second);
-    for (int i = 0; i < 10; i++) {
-        if (!(in >> std::hex >> values[i]) || (i == 0 && values[0] > 3)) {
-            return 0;
-        }
-    }
-    return 1;
+    int count = 0;
+    while (count < most && (in >> std::hex >> values[count])) count++;
+    return count;
 }
 
-extern "C" void bar_nx_controls_set(int kind, int port, const uint32_t values[10]) {
+extern "C" void bar_nx_controls_set(int kind, int port, const uint32_t* values, int count) {
     std::ostringstream out;
-    for (int i = 0; i < 10; i++) out << (i != 0 ? " " : "") << std::hex << values[i];
+    for (int i = 0; i < count; i++) out << (i != 0 ? " " : "") << std::hex << values[i];
     {
         std::lock_guard lock{g_controls_mutex};
         g_controls[controls_name(kind, port)] = out.str();

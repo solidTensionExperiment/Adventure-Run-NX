@@ -761,6 +761,16 @@ void bar::portuguese::battle(std::vector<uint16_t>& pixels, bool own_buttons) {
     }
 }
 
+// bar_text.cpp, to compare them: the words one after the other. 0 after the last.
+extern "C" int bar_portuguese_pair(int index, const char** english, const char** portuguese) {
+    constexpr int kGame = (int)(sizeof(kGameWords) / sizeof(kGameWords[0])), kPort = (int)(sizeof(kPortWords) / sizeof(kPortWords[0]));
+    if (index >= kGame + kPort) return 0;
+    const Words& w = index < kGame ? kGameWords[index] : kPortWords[index - kGame];
+    *english = w.english;
+    *portuguese = w.portuguese;
+    return 1;
+}
+
 bool bar::portuguese::chosen(uint8_t* rdram) { return on(rdram); }
 
 // The title of a page of the menus; `text` is one of the port's own pages', else null.
@@ -777,8 +787,12 @@ bool bar::portuguese::title(uint8_t* rdram, recomp_context* ctx, const char* tex
         name = kTitles[page];
         if (page == 13) name += " " + std::to_string(MEM_H(0, at(sel(0x20DF0))) + 1);      // the player whose controller it is
     }
-    if (text_width(6, name) <= 0.0f || character(6, 'A').width <= 0) return false;
-    draw_title(rdram, ctx, name);
+    return bar::portuguese::draw_title(rdram, ctx, name.c_str());
+}
+
+bool bar::portuguese::draw_title(uint8_t* rdram, recomp_context* ctx, const char* text) {
+    if (text_width(6, text) <= 0.0f || character(6, 'A').width <= 0) return false;
+    ::draw_title(rdram, ctx, std::string(text));
     return true;
 }
 

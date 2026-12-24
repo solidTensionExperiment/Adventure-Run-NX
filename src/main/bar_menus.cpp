@@ -2,11 +2,14 @@
 //
 //   Main menu       Load State, after Records
 //   Language        Portuguese, the fourth: English for the game, and bar_portuguese.cpp translates what it writes
-//   Options         "Video" with More Options, before Graphics: Resolution, Screen, Anti-Aliasing, HD Graphics Pack,
-//                   Shaders, Auto Overclock
+//   Options         "Video" with More Options, before Graphics: Resolution, Frame Rate, Screen, Anti-Aliasing, HD Graphics
+//                   Pack, Shaders, Auto Overclock. They are kept twice, for handheld mode and for the dock (settings_switch.cpp)
+//   Controller      Gyro: the steering by tilting of a player's profile (bar_controller.cpp, bar_gyro.h), when Y switches it on
 //   Pause           Load State and Save State after Restart; Options also in a Beetle Battle
 //   After a race    of a championship: Create a Save State?, when the game has asked about the Controller Pak
-//   Pause, Options  Video, Graphics, Audio, Rumble. More Options as above; Rumble: the strength, or Select Controller with more than one connected
+//   Pause, Options  Video, Graphics, Audio, Controls. Video as above. Controls: the player, the profile, the strength of the
+//                   rumble, the gyro and its page. In a Beetle Battle, whose buttons are fixed, Rumble instead: the strength, or
+//                   Select Controller with more than one connected
 //
 // Nothing here imitates the game's menus: they are its own. A page of the modules "selection" (menus) and "pause" is a node
 //     { s16 lists, s16, node* previous, list*, pos*, s16 update, s16 draw, s16 enter, s16 exit, s32 font, s32 spacing, s32 shown }
@@ -32,6 +35,7 @@
 
 #if defined(__SWITCH__)
 
+#include "bar_controls.h"
 #include "bar_portuguese.h"
 #include "librecomp/overlays.hpp"
 
@@ -44,6 +48,7 @@ extern "C" {
     int bar_nx_rumble(int port);
     void bar_nx_set_rumble(int port, int percent);
     unsigned bar_nx_controllers();
+    int bar_nx_tilt(int port);
     int bar_nx_slot(int slot, char* title, int title_size, char* when, int when_size, uint16_t* picture);
     void bar_nx_slots_wanted();
     void bar_nx_slot_start(int save, int slot);
@@ -56,10 +61,13 @@ extern "C" {
     void func_selection_004078D4(uint8_t* rdram, recomp_context* ctx);   // Options: enter, exit
     void func_selection_00408304(uint8_t* rdram, recomp_context* ctx);
     void func_selection_00402D84(uint8_t* rdram, recomp_context* ctx);   // back
+    void func_selection_004116E0(uint8_t* rdram, recomp_context* ctx);   // a bar: value, of, x, y
     void func_pause_004026C4(uint8_t* rdram, recomp_context* ctx);       // a bar: value, of, x, y
     void func_pause_004020F0(uint8_t* rdram, recomp_context* ctx);       // opens Options
     void func_pause_0040048C(uint8_t* rdram, recomp_context* ctx);       // back
     void func_pause_00404160(uint8_t* rdram, recomp_context* ctx);       // leaves the Rumble Pak page
+    void bar_text_behind();                                              // bar_text.cpp
+    void bar_text_room(int left, int right);
     void bar_nx_hold_picture();                                          // game_slots.cpp
     void func_pause_004001F0(uint8_t* rdram, recomp_context* ctx);
     void func_pause_00403E6C(uint8_t* rdram, recomp_context* ctx);
@@ -86,6 +94,7 @@ namespace {
     constexpr int kOptionsNode = 0x1F904, kOptionsList = 0x1F8F8, kOptionsItems = 0x1F82C;
     constexpr int kLanguageList = 0x202D8, kLanguageItems = 0x20298, kLanguageItem = 7;     // the page's; the row of Options
     constexpr int kHeadingRows = 0x21488;               // s32[3]: the rows of Audio, Graphics and Setup
+    constexpr int kControllerNode = 0x1F94C, kCurrentPort = 0x20DF0, kSelLatch = 0x21CF0;     // the controller screen; s16: whose
     constexpr int kBackground = 0x20DF8;                // s16: the sprite of the page's picture
     constexpr int kBack = 1, kPlainUpdate = 25;         // entries of its table
     // The module "pause".
@@ -114,8 +123,10 @@ namespace {
     constexpr uint32_t kLanguageRows = kPagesEnd, kStep = kLanguageRows + 4 * kItemSize;
     constexpr uint32_t kAskRows = kStep + 4, kPauseAsk = kAskRows + 2 * kItemSize, kPauseAfter = kPauseAsk + kPageSize,
                        kAsked = kPauseAfter + kPageSize;
+    constexpr uint32_t kGyroItems = kAsked + 4, kControlsItems = kGyroItems + 8 * kItemSize, kMenuGyro = kControlsItems + 5 * kItemSize,
+                       kPauseControls = kMenuGyro + kPageSize, kPauseGyro = kPauseControls + kPageSize, kEnd = kPauseGyro + kPageSize;
     constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413132;    // the lists are those of version 1.1.1
-    static_assert(kAsked + 4 <= kMark);
+    static_assert(kEnd <= kMark);
     // Not in save states: always the same, or made again. The addresses of the native functions are in saved tables,
     // so they have to stay as they are.
     constexpr uint32_t kStrings = 0x80FFC000, kStringsEnd = 0x80FFDE00, kNative = 0x80FFDF00;
@@ -123,6 +134,7 @@ namespace {
     // the game's memory was ever seen to use (0x80419000, two players, 2026-12-23).
     // Three lists in turn: the graphics may still be reading that of the frame before.
     constexpr uint32_t kPictures = 0x80780000, kCardLists = 0x807E0000, kCardListSize = 0x4000;
+    constexpr uint32_t kGaugeList = 0x3000;         // in the same three, behind the cards
 
     constexpr int kSlots = 4;
     constexpr int kWidth = 288, kHeight = 162;          // kThumbWidth, kThumbHeight
@@ -145,7 +157,13 @@ namespace {
         kwRumble, kwIntensity, kwSelectController, kwController1, kwController2, kwController3, kwController4,
         kwEmpty, kwLoading, kwSaving, kwSaved, kwNotSaved, kwNotNow, kwCannotLoad, kwIsEmpty, kwPortuguese,
         // New ones only here, and none above changed: lists in save states have the addresses of these.
-        kwSaveToPak, kwAskState, kwMonitor, kWords
+        kwSaveToPak, kwAskState, kwMonitor,
+        kwFrameRate, kwFps30, kwFps45, kwFps60, kwHandheld, kwDocked,
+        kwControls, kwPlayer, kwOne, kwTwo, kwProfile, kwStandard, kwTrigger, kwCustom1, kwCustom2, kwCustom3,
+        kwGyro, kwGyroSettings, kwSensitivity, kwDeadZone, kwResponse, kwLinear, kwPrecise, kwDirection, kwNormal, kwInverted,
+        kwLeftStick, kwSetCentre, kwRestore,
+        kwHelpGyro, kwHelpSensitivity, kwHelpDeadZone, kwHelpResponse, kwHelpDirection, kwHelpStick, kwHelpCentre, kwHelpRestore,
+        kwCentreSet, kwRestored, kwNoSensor, kWords
     };
     const char* const kWord[kWords][3] = {
         {"Load State", "Stand laden", "Charger"},
@@ -196,6 +214,46 @@ namespace {
         {"Save to Controller Pak?", "Auf Controller Pak sichern?", "Sauver sur Controller Pak ?"},
         {"Create a Save State?", "Save State anlegen?", "Cr)er un Save State ?"},
         {"PVM Monitor", "PVM-Monitor", "Moniteur PVM"},
+        {"Frame Rate", "Bildrate", "Fluidit)"},
+        {"30 FPS", "30 FPS", "30 FPS"},
+        {"45 FPS", "45 FPS", "45 FPS"},
+        {"60 FPS", "60 FPS", "60 FPS"},
+        {"Handheld Mode", "Handheld-Modus", "Mode portable"},
+        {"Docked Mode", "TV-Modus", "Mode TV"},
+        {"Controls", "Steuerung", "Commandes"},
+        {"Controller", "Controller", "Manette"},
+        {"1", "1", "1"},
+        {"2", "2", "2"},
+        {"Profile", "Profil", "Profil"},
+        {"Standard", "Standard", "Standard"},
+        {"Trigger", "Schiessw$tig", "Sympa"},
+        {"Custom 1", "Individuell 1", "Perso 1"},
+        {"Custom 2", "Individuell 2", "Perso 2"},
+        {"Custom 3", "Individuell 3", "Perso 3"},
+        {"Gyro", "Gyro", "Gyro"},
+        {"Gyro Settings", "Gyro einstellen", "R)glages gyro"},
+        {"Sensitivity", "Empfindlichkeit", "Sensibilit)"},
+        {"Dead Zone", "Totzone", "Zone morte"},
+        {"Response", "Reaktion", "R)ponse"},
+        {"Linear", "Linear", "Lin)aire"},
+        {"Precise", "Pr@zise", "Pr)cise"},
+        {"Direction", "Richtung", "Direction"},
+        {"Normal", "Normal", "Normale"},
+        {"Inverted", "Umgekehrt", "Invers)e"},
+        {"Left Stick", "Linker Stick", "Stick gauche"},
+        {"Set Center", "Mitte setzen", "R)gler le centre"},
+        {"Restore Defaults", "Zur$cksetzen", "R)tablir"},
+        {"Tilt the controller to steer", "Controller neigen zum Lenken", "Inclinez la manette pour diriger"},
+        {"Higher: less tilt is needed", "Mehr: weniger Neigung n#tig", "Plus: inclinez moins"},
+        {"Tilt ignored around the center", "Neigung ohne Wirkung", "Inclinaison ignor)e au centre"},
+        {"Precise: gentler near the center", "Pr@zise: sanfter in der Mitte", "Pr)cise: plus doux au centre"},
+        {"Inverted steers the other way", "Umgekehrt lenkt anders herum", "Invers)e: dans l'autre sens"},
+        {"Steer with the left stick too", "Auch mit dem Stick lenken", "Diriger aussi avec le stick"},
+        {"Hold it straight and press A", "Gerade halten und A dr$cken", "Tenez-la droite et appuyez sur A"},
+        {"Press A for the original settings", "A: zur$ck zum Standard", "A: revenir aux valeurs de base"},
+        {"Center set", "Mitte gesetzt", "Centre r)gl)"},
+        {"Defaults restored", "Zur$ckgesetzt", "R)glages r)tablis"},
+        {"No motion sensor found", "Kein Bewegungssensor", "Aucun capteur d)tect)"},
     };
     uint32_t g_word[kWords][3];
     uint32_t g_text = 0;        // where a string made on the spot goes
@@ -280,7 +338,7 @@ namespace {
             exported(menus, 0x24, left, top, right, bottom, c.r, c.g, c.b, alpha);
         }
         // 0 none, 1 left, 2 right.
-        int side(uint32_t node) const { return exported(menus, 0xC, 0, node); }
+        int side(uint32_t node, int port) const { return exported(menus, 0xC, port, node); }
     };
 
     Page menu_page(uint8_t* rdram, recomp_context* ctx) { return Page{{rdram, ctx}, sel(kSelMenus)}; }
@@ -292,10 +350,10 @@ namespace {
 
     // ---- What the rows do -------------------------------------------------------------------------
     // Left or right once, and again after a while when it is held. -1, 0, 1.
-    int turned(const Page& page, uint32_t node) {
+    int turned(const Page& page, uint32_t node, int port = 0) {
         static int last = 0, frames = 0;
         static uint32_t where = 0;
-        const int side = page.side(node);
+        const int side = page.side(node, port);
         uint8_t* const rdram = page.rdram;
         const uint32_t row = node + (uint32_t)selected_in(rdram, node) * 0x10000000u;
         const bool again = side == last && side != 0 && row == where && ++frames >= 24 && frames % 8 == 0;
@@ -306,9 +364,10 @@ namespace {
         return side != 0 && (fresh || again) ? (side == 1 ? -1 : 1) : 0;
     }
 
-    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3, kShader = 4, kAutoClock = 5, kClockTaken = 6, kPortuguese = 7 };    // bar_nx_option
-    enum { kResolutionRow, kScreenRow, kAntialiasRow, kHdRow, kShaderRow, kClockRow, kMoreRows };
-    constexpr Word kMoreNames[kMoreRows] = {kwResolution, kwScreen, kwAntialias, kwHd, kwShaders, kwAutoClock};
+    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3, kShader = 4, kAutoClock = 5, kClockTaken = 6, kPortuguese = 7,
+                  kFrameRate = 8, kDocked = 9 };    // bar_nx_option
+    enum { kResolutionRow, kFrameRateRow, kScreenRow, kAntialiasRow, kHdRow, kShaderRow, kClockRow, kMoreRows };
+    constexpr Word kMoreNames[kMoreRows] = {kwResolution, kwFrameRate, kwScreen, kwAntialias, kwHd, kwShaders, kwAutoClock};
     constexpr int kShaders = kwVivid - kwNoShader + 1;
 
     Word more_value(int row) {
@@ -317,6 +376,7 @@ namespace {
                 const int factor = bar_nx_resolution();     // settings.ini also allows 0: shown as High
                 return (Word)(kwLow + (factor >= 1 && factor <= 4 ? factor - 1 : 2));
             }
+            case kFrameRateRow: return bar_nx_option(kFrameRate) <= 30 ? kwFps30 : bar_nx_option(kFrameRate) < 60 ? kwFps45 : kwFps60;
             case kScreenRow: return bar_nx_option(kScreen) ? kwWide : kwNarrow;
             case kAntialiasRow: return bar_nx_option(kAntialias) ? kwOn : kwOff;
             case kShaderRow: {
@@ -334,7 +394,8 @@ namespace {
         const int step = turned(page, node);
         if (step == 0) return;
         switch (selected_in(rdram, node)) {
-            case kResolutionRow: bar_nx_set_resolution((more_value(0) - kwLow + step + 4) % 4 + 1); break;
+            case kResolutionRow: bar_nx_set_resolution((more_value(kResolutionRow) - kwLow + step + 4) % 4 + 1); break;
+            case kFrameRateRow: bar_nx_set_option(kFrameRate, 30 + (more_value(kFrameRateRow) - kwFps30 + step + 3) % 3 * 15); break;
             case kScreenRow: bar_nx_set_option(kScreen, !bar_nx_option(kScreen)); break;
             case kAntialiasRow: bar_nx_set_option(kAntialias, !bar_nx_option(kAntialias)); break;
             case kHdRow: bar_nx_set_option(kHd, !bar_nx_option(kHd)); break;
@@ -343,14 +404,17 @@ namespace {
         }
     }
 
-    // The values beside the names, and below them what to know about the shaders while one is on.
+    // Above the rows the mode of the console that they are for, the values beside the names, and below them what to know about
+    // the shaders while one is on.
     void more_draw(const Page& page, uint32_t node, int note_x) {
         uint8_t* const rdram = page.rdram;
         const int lang = language(rdram), selected = selected_in(rdram, node);
         const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
         MEM_H(kHdRow * kItemSize + kEnabled, at(kMoreItems)) = bar_nx_option(kHdThere) ? 1 : 0;
+        MEM_H(kClockRow * kItemSize + kEnabled, at(kMoreItems)) = bar_nx_option(kDocked) ? 0 : 1;      // the dock has the power for it
         page.font(1);
         const int row = page.height() + MEM_W(kSpacing, at(node));
+        page.centred(note_x, MEM_H(2, pos) + row + 3, 1, kHeading, g_word[bar_nx_option(kDocked) ? kwDocked : kwHandheld][lang]);
         int column = 0;
         for (int i = 0; i < kMoreRows; i++) {
             const int width = page.width((uint32_t)MEM_W(i * kItemSize + kText + lang * 4, at(kMoreItems)));
@@ -459,7 +523,7 @@ namespace {
         }
         put(0xE7000000, 0);
         put(0xDF000000, 0);                                         // gSPEndDisplayList
-        static_assert((25 + 4 * 27 * 10) * 8 <= kCardListSize);
+        static_assert((25 + 4 * 27 * 10) * 8 <= kGaugeList);
 
         // As the game does it around its own pictures (func_selection_0040705C).
         page.exported(kGfxState, 0x50);
@@ -484,7 +548,9 @@ namespace {
             const int centre = card_x(i, x) + kCardWidth / 2, top = card_top(i, y);
             if (!g_used[i]) page.centred(centre, top - (kCardHeight + height) / 2, 1, kNormal, g_word[kwEmpty][lang]);
             put_string(rdram, text, (std::to_string(i + 1) + (g_used[i] ? ". " + g_title[i] : ".")).c_str());
+            bar_text_room(centre - kCardWidth / 2 - 5, centre + kCardWidth / 2 + 5);        // the next one's name is beside it
             page.centred(centre, top - kCardHeight - 3 - height, 1, i == g_slot ? kChosen : kNormal, text);
+            bar_text_room(0, 0);
             text += kTextSize;
         }
         const int line = card_top(2, y) - kCardHeight - 8 - 2 * height;
@@ -566,10 +632,163 @@ namespace {
         return false;
     }
 
+    // ---- Pages of rows with values: Controls and Gyro ---------------------------------------------
+    struct Value { int word = -1, bar = 0; };       // a Word, or how many of ten
+
+    // The values, right of the longest name. Returns where the next row would be.
+    template <typename F> int draw_values(const Page& page, uint32_t node, uint32_t items, int count, bool paused, F value) {
+        uint8_t* const rdram = page.rdram;
+        const int lang = language(rdram), selected = selected_in(rdram, node);
+        const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
+        const auto enabled = [&](int row) { return (int)MEM_H(row * kItemSize + kEnabled, at(items)); };
+        page.font(1);
+        const int height = page.height() + MEM_W(kSpacing, at(node));
+        int column = 0, y = MEM_H(2, pos);
+        for (int i = 0; i < count; i++) {
+            const Value v = value(i);
+            if (enabled(i) != 2 && (v.word >= 0 || v.bar > 0)) column = std::max(column, page.width((uint32_t)MEM_W(i * kItemSize + kText + lang * 4, at(items))));
+        }
+        const int x = MEM_H(0, pos) + column + 12;
+        page.exported(kGfxState, 0x50);
+        page.exported(kGfxState, 0xC, 0x800000);
+        page.exported(kGfxState, 0x10, 0xBE7C0000u);
+        for (int i = 0; i < count; i++) {
+            if (enabled(i) == 2) continue;
+            const Value v = value(i);
+            if (v.word < 0 && v.bar > 0) page.call(paused ? func_pause_004026C4 : func_selection_004116E0, v.bar, 10, x, y - 1);
+            y -= height;
+        }
+        page.exported(kGfxState, 0x54);
+        y = MEM_H(2, pos);
+        for (int i = 0; i < count; i++) {
+            if (enabled(i) == 2) continue;
+            const Value v = value(i);
+            if (v.word >= 0) page.text(x, y, 1, enabled(i) == 0 ? kGrey : i == selected ? kChosen : kNormal, g_word[v.word][lang]);
+            y -= height;
+        }
+        return y;
+    }
+
+    // ---- Gyro ---------------------------------------------------------------------------------------
+    using bar::Gyro;
+    enum { kGyroRow, kSensitivityRow, kDeadZoneRow, kResponseRow, kDirectionRow, kStickRow, kCentreRow, kRestoreRow, kGyroRows };
+    constexpr Word kGyroNames[kGyroRows] = {kwGyro, kwSensitivity, kwDeadZone, kwResponse, kwDirection, kwLeftStick, kwSetCentre, kwRestore};
+    constexpr int kNoTilt = 10000;
+    int g_player = 0;                       // whose settings Controls and Gyro show
+    int g_note = -1, g_note_row = 0;        // a Word instead of the row's help, for a moment
+    std::chrono::steady_clock::time_point g_note_since;
+
+    void note(Word word, int row) {
+        g_note = word;
+        g_note_row = row;
+        g_note_since = std::chrono::steady_clock::now();
+    }
+
+    Value gyro_value(const Gyro& g, int row) {
+        switch (row) {
+            case kGyroRow: return {g.on ? kwOn : kwOff};
+            case kSensitivityRow: return {-1, g.sensitivity};
+            case kDeadZoneRow: return g.dead_zone > 0 ? Value{-1, g.dead_zone} : Value{kwOff};
+            case kResponseRow: return {g.precise ? kwPrecise : kwLinear};
+            case kDirectionRow: return {g.inverted ? kwInverted : kwNormal};
+            case kStickRow: return {g.stick ? kwOn : kwOff};
+            default: return {};
+        }
+    }
+
+    // Left and right on a row, every frame.
+    void gyro_step(const Page& page, uint32_t node, int port) {
+        const int step = turned(page, node, port);
+        if (step == 0) return;
+        Gyro g = bar::controls::gyro(g_player);
+        switch (selected_in(page.rdram, node)) {
+            case kGyroRow: g.on = !g.on; break;
+            case kSensitivityRow: g.sensitivity = std::clamp(g.sensitivity + step, 1, Gyro::kLevels); break;
+            case kDeadZoneRow: g.dead_zone = std::clamp(g.dead_zone + step, 0, Gyro::kLevels); break;
+            case kResponseRow: g.precise = !g.precise; break;
+            case kDirectionRow: g.inverted = !g.inverted; break;
+            case kStickRow: g.stick = !g.stick; break;
+        }
+        bar::controls::set_gyro(g_player, g);
+    }
+
+    // A on one of the last two rows.
+    void gyro_press(int row) {
+        Gyro g = bar::controls::gyro(g_player);
+        if (row == kCentreRow) {
+            const int tilt = bar_nx_tilt(g_player);
+            if (tilt == kNoTilt) return note(kwNoSensor, row);
+            g.centre = std::clamp((tilt + (tilt < 0 ? -5 : 5)) / 10, -45, 45);
+            note(kwCentreSet, row);
+        } else if (row == kRestoreRow) {
+            const bool on = g.on;
+            g = Gyro{};
+            g.on = on;
+            note(kwRestored, row);
+        }
+        bar::controls::set_gyro(g_player, g);
+    }
+
+    // What the tilt does now: the stick's place from full left to full right, on a scale with its middle marked.
+    void draw_gauge(const Page& page, int middle, int y, int steer) {
+        uint8_t* const rdram = page.rdram;
+        static uint32_t turn = 0;
+        const uint32_t list = kCardLists + ++turn % 3 * kCardListSize + kGaugeList;
+        gpr to = at(list);
+        const auto put = [&](uint32_t a, uint32_t b) {
+            MEM_W(0, to) = (int32_t)a;
+            MEM_W(4, to) = (int32_t)b;
+            to = ADD32(to, 8);
+        };
+        const auto fill = [&](int left, int bottom, int right, int top, uint32_t colour) {      // y from the bottom of the screen
+            put(0xFA000000, colour);
+            put(0xF6000000 | (uint32_t)right << 14 | (uint32_t)(240 - bottom) << 2, (uint32_t)left << 14 | (uint32_t)(240 - top) << 2);
+        };
+        put(0xE7000000, 0);
+        put(0xE3000A01, 0x00000000);        // as in draw_cards
+        put(0xE2001E01, 0x00000000);
+        put(0xE200001C, 0x00504240);
+        put(0xFCFFFFFF, 0xFFFDF6FB);
+        constexpr int kHalf = 80;
+        const int at_x = middle + steer * kHalf / Gyro::kStickMax;
+        fill(middle - kHalf - 4, y - 1, middle + kHalf + 4, y + 9, 0x000000C0);
+        fill(middle - kHalf - 3, y, middle + kHalf + 3, y + 8, 0x283C78FF);
+        if (at_x != middle) fill(std::min(at_x, middle), y + 2, std::max(at_x, middle), y + 6, 0xFF7F1EFF);
+        fill(middle, y, middle + 1, y + 8, 0xD2D2D2FF);
+        fill(at_x - 2, y - 2, at_x + 3, y + 10, 0xFBCC1EFF);
+        put(0xE7000000, 0);
+        put(0xDF000000, 0);
+        page.exported(kGfxState, 0x50);
+        page.exported(kGfxState, 0xC, 0x800000);
+        page.exported(kGfxState, 0x10, 0xBE7C0000u);
+        page.exported(kGfxMgr, 0xC, list & 0x7FFFFF);
+        page.exported(kGfxState, 0x58);
+        page.exported(kGfxState, 0x54);
+    }
+
+    Word profile_word(int port) { return (Word)(kwStandard + bar::controls::profile(port)); }
+
+    void gyro_draw(const Page& page, uint32_t node, bool paused) {
+        uint8_t* const rdram = page.rdram;
+        const int lang = language(rdram), row = selected_in(rdram, node);
+        const Gyro g = bar::controls::gyro(g_player);
+        const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
+        const int tilt = bar_nx_tilt(g_player);
+        page.font(1);
+        const int height = page.height() + MEM_W(kSpacing, at(node));
+        page.centred(160, MEM_H(2, pos) + height + 2, 1, kHeading, g_word[profile_word(g_player)][lang]);
+        const int below = draw_values(page, node, kGyroItems, kGyroRows, paused, [&](int i) { return gyro_value(g, i); });
+        if (g_note >= 0 && (row != g_note_row || std::chrono::steady_clock::now() - g_note_since > std::chrono::milliseconds(2000))) g_note = -1;
+        page.centred(160, below - 2, 1, g_note >= 0 ? kChosen : kTitle, g_word[g_note >= 0 ? g_note : kwHelpGyro + row][lang]);
+        if (tilt == kNoTilt) page.centred(160, below - 3 - height, 1, kGrey, g_word[kwNoSensor][lang]);
+        else draw_gauge(page, 160, below - 1 - height, g.steer((float)tilt / 10.0f));
+    }
+
     // ---- Making the pages -------------------------------------------------------------------------
     enum Native { knSelAction, knSelDraw, knSelUpdate, knSelEnter, knSelExit, knPauseAction, knPauseDraw, knPauseSlots, knPauseUpdate,
                   knPausePage, knPauseOptions, knSelLanguage, knSelLanguageRow,
-                  knPauseSaving, knPausePaks, knPausePaksDraw, kNatives };
+                  knPauseSaving, knPausePaks, knPausePaksDraw, kNatives,
+                  knOpenGyro = kNatives, kAllNatives };         // called by its address, and in no table
     // Which entry of its table each has, and what the game had there.
     struct Place { bool paused; int index, original; };
     constexpr Place kPlace[kNatives] = {{false, 3, 0x2F80}, {false, 7, 0x319C}, {false, 10, 0x3284}, {false, 13, 0x38E0}, {false, 14, 0x3AC8},
@@ -652,8 +871,24 @@ namespace {
         for (int i = 0; i < 10; i++) put_item(rdram, kMoreItems, i, 1, action, g_word[i < kMoreRows ? kMoreNames[i] : kwResolution]);
     }
 
+    void put_gyro_items(uint8_t* rdram, int action) {
+        for (int i = 0; i < kGyroRows; i++) put_item(rdram, kGyroItems, i, i < kCentreRow ? 1 : 0, action, g_word[kGyroNames[i]]);
+    }
+
     constexpr int kMoreRow = 4;         // in the menus' Options: after Speech, Effects, Music and Sound
     constexpr int kMainRow = 5;         // after One Player, Two Player, Beetle Battle, Options and Records
+
+    // Also into a save state that has been put back: an older version's pages have fewer rows.
+    void put_menu_pages(uint8_t* rdram) {
+        const int action = kPlace[knSelAction].index, update = kPlace[knSelUpdate].index, draw = kPlace[knSelDraw].index,
+                  enter = kPlace[knSelEnter].index, exit = kPlace[knSelExit].index;
+        put_more_items(rdram, action);
+        put_gyro_items(rdram, action);
+        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 58, 166, kPlainUpdate, draw, enter, exit});
+        put_page(rdram, {kMenuLoad, kMoreItems, sel(kMainNode), 0, 1, 0, 0, update, draw, enter, exit});
+        put_page(rdram, {kMenuGyro, kGyroItems, sel(kControllerNode), kGyroRows, 1, 70, 170, update, draw, enter, exit});
+        MEM_W(kSpacing, at(kMenuGyro)) = 3;     // the slide is not as high as the pause's box
+    }
 
     void install_menu(uint8_t* rdram) {
         put_words(rdram);
@@ -681,11 +916,7 @@ namespace {
             for (int l = 0; l < 3; l++) MEM_W(3 * kItemSize + kText + l * 4, at(kLanguageRows)) = (int32_t)g_word[kwPortuguese][l];
             set_list(rdram, sel(kLanguageList), 4, kLanguageRows);
         }
-        put_more_items(rdram, kPlace[knSelAction].index);
-        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 58, 172, kPlainUpdate, kPlace[knSelDraw].index,
-                         kPlace[knSelEnter].index, kPlace[knSelExit].index});
-        put_page(rdram, {kMenuLoad, kMoreItems, sel(kMainNode), 0, 1, 0, 0, kPlace[knSelUpdate].index, kPlace[knSelDraw].index,
-                         kPlace[knSelEnter].index, kPlace[knSelExit].index});
+        put_menu_pages(rdram);
         put_native(rdram, false);
         MEM_W(0, at(kMark)) = (int32_t)kMarkValue;
     }
@@ -707,9 +938,34 @@ namespace {
     // Options in the pause: Video, Graphics, Audio, Rumble. The game's are Speech, Effects, Music, Sound, Display, Map, Speed.
     enum { kPauseMoreRow, kDisplayRow, kMapRow, kSpeedRow, kSpeechRow, kSoundRow = kSpeechRow + 3, kRumbleRow, kPauseRows };
 
+    // Controls in the pause.
+    enum { kPlayerRow, kProfileRow, kStrengthRow, kGyroOnRow, kGyroPageRow, kControlsRows };
+    constexpr Word kControlsNames[kControlsRows] = {kwPlayer, kwProfile, kwRumble, kwGyro, kwGyroSettings};
+
+    void put_pause_pages(uint8_t* rdram, bool battle) {
+        const int action = kPlace[knPauseAction].index, draw = kPlace[knPauseDraw].index;
+        const uint32_t root = battle ? pau(kBattleNode) : pau(kRaceNode), options = pau(kPauseOptionsNode);
+        put_more_items(rdram, action);
+        put_gyro_items(rdram, action);
+        for (int i = 0; i < kControlsRows; i++) put_item(rdram, kControlsItems, i, i == kGyroPageRow ? 0 : 1, action, g_word[kControlsNames[i]]);
+        for (int port = 0; port < 4; port++) put_item(rdram, kRumbleRows, port, 1, action, g_word[kwController1 + port]);
+        const uint32_t sure = (uint32_t)MEM_W(kItems, at(list_of(rdram, pau(kSureNode))));
+        for (int i = 0; i < 2; i++) {       // Yes and No
+            copy_item(rdram, kSureRows, i, sure, i);
+            MEM_H(i * kItemSize + kAction, at(kSureRows)) = (int16_t)action;
+        }
+        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 150, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseControls, kControlsItems, options, kControlsRows, 1, 70, 150, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseGyro, kGyroItems, kPauseControls, kGyroRows, 1, 70, 154, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseRumble, kRumbleRows, options, 4, 1, 80, 140, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseLoad, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseSave, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseSure, kSureRows, kPauseSave, 2, 0, 160, 100, kStandard, draw, kNothing, kNothing});
+    }
+
     void install_pause(uint8_t* rdram) {
         put_words(rdram);
-        const int action = kPlace[knPauseAction].index, draw = kPlace[knPauseDraw].index;
+        const int action = kPlace[knPauseAction].index;
         const bool battle = MEM_W(0xA4, at(kSettings)) == 6;
         if (as_expected(rdram, pau(kRaceList), 5, pau(kRaceItems), "race's pause")) {
             add_state_rows(rdram, kRaceRows, pau(kRaceItems), 5, false);
@@ -731,19 +987,7 @@ namespace {
             MEM_H(2, at(pau(kPauseOptionsPos))) = battle ? 140 : 160;
             if (battle) MEM_W(kPrevious, at(pau(kPauseOptionsNode))) = (int32_t)pau(kBattleNode);
         }
-        const uint32_t root = battle ? pau(kBattleNode) : pau(kRaceNode), options = pau(kPauseOptionsNode);
-        put_more_items(rdram, action);
-        for (int port = 0; port < 4; port++) put_item(rdram, kRumbleRows, port, 1, action, g_word[kwController1 + port]);
-        const uint32_t sure = (uint32_t)MEM_W(kItems, at(list_of(rdram, pau(kSureNode))));
-        for (int i = 0; i < 2; i++) {       // Yes and No
-            copy_item(rdram, kSureRows, i, sure, i);
-            MEM_H(i * kItemSize + kAction, at(kSureRows)) = (int16_t)action;
-        }
-        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 156, kStandard, draw, kNothing, kNothing});
-        put_page(rdram, {kPauseRumble, kRumbleRows, options, 4, 1, 80, 140, kStandard, draw, kNothing, kNothing});
-        put_page(rdram, {kPauseLoad, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
-        put_page(rdram, {kPauseSave, kMoreItems, root, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
-        put_page(rdram, {kPauseSure, kSureRows, kPauseSave, 2, 0, 160, 100, kStandard, draw, kNothing, kNothing});
+        put_pause_pages(rdram, battle);
         put_native(rdram, true);
         MEM_W(0, at(kMark)) = (int32_t)kMarkValue;
     }
@@ -821,7 +1065,7 @@ namespace {
     // Both have the picture behind Options, which its functions load and free.
     void sel_enter(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, false);
-        if (node != kMenuMore && node != kMenuLoad) return original(rdram, ctx, knSelEnter);
+        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro) return original(rdram, ctx, knSelEnter);
         const Game game{rdram, ctx};
         for (const int id : kTitlePictures) game.call(uvLoadFile, kUVTX, id);
         g_ready = false;
@@ -830,7 +1074,7 @@ namespace {
     }
     void sel_exit(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, false);
-        if (node != kMenuMore && node != kMenuLoad) return original(rdram, ctx, knSelExit);
+        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro) return original(rdram, ctx, knSelExit);
         const Game game{rdram, ctx};
         for (const int id : kTitlePictures) game.call(uvUnloadFile, kUVTX, id);
         g_ready = false;
@@ -839,7 +1083,7 @@ namespace {
 
     void sel_draw(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, false);
-        if (node != kMenuMore && node != kMenuLoad) return original(rdram, ctx, knSelDraw);
+        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro) return original(rdram, ctx, knSelDraw);
         const Page page = menu_page(rdram, ctx);
         page.exported(kGfxState, 0x50);
         page.exported(kGfxState, 0xC, 0x800000);
@@ -847,18 +1091,51 @@ namespace {
         page.exported(0x80025C14, 0x10, (int32_t)MEM_H(0, at(sel(kBackground))));       // uvsprt: draws one
         page.exported(kGfxState, 0x54);
         if (node == kMenuMore) more_draw(page, node, 160);
+        else if (node == kMenuGyro) gyro_draw(page, node, false);
         else draw_slots(page, 56, 193);
         page.exported(kFont, 0x28);
     }
 
+    void menu_back(uint8_t* rdram) {        // as func_selection_00401FB0 does it
+        MEM_W(0, at(sel(kSelNext))) = MEM_W(kBack * 4, at(sel(kSelTable)));
+        MEM_W(0, at(sel(kSelGo))) = 1;
+        MEM_W(0, at(sel(kSelFade))) = 1;
+    }
+
+    // func_selection_00401FB0 for the controller of the player whose page it is, as the controller screen has it.
+    void gyro_update(const Page& page) {
+        uint8_t* const rdram = page.rdram;
+        const uint32_t latch = sel(kSelLatch) + (uint32_t)g_player * 8, list = list_of(rdram, kMenuGyro);
+        MEM_H(0, at(sel(kCurrentPort))) = (int16_t)g_player;
+        page.exported(page.menus, 0x4, latch, g_player, list);
+        if (selected_in(rdram, kMenuGyro) < kCentreRow) gyro_step(page, kMenuGyro, g_player);
+        enum { kB = 7, kA = 8 };
+        const int key = page.exported(page.menus, 0x8, g_player, list);
+        const auto once = [&](int button, int byte) {
+            const bool down = key == button, before = MEM_BU(byte, at(latch)) != 0;
+            MEM_B(byte, at(latch)) = down ? 1 : 0;
+            return down && !before;
+        };
+        const bool back = once(kB, 1), accept = once(kA, 0);
+        if (back) menu_back(rdram);
+        else if (accept && selected_in(rdram, kMenuGyro) >= kCentreRow) gyro_press(selected_in(rdram, kMenuGyro));
+    }
+
+    // The controller screen has been left for it.
+    void open_gyro(uint8_t* rdram, recomp_context* ctx) {
+        MEM_H(kSelected, at(list_of(rdram, kMenuGyro))) = 0;
+        g_note = -1;
+        go_to(Game{rdram, ctx}, kMenuGyro);
+    }
+
     void sel_update(uint8_t* rdram, recomp_context* ctx) {
-        if (current(rdram, false) != kMenuLoad) return original(rdram, ctx, knSelUpdate);
+        const uint32_t node = current(rdram, false);
         const Page page = menu_page(rdram, ctx);
+        if (node == kMenuGyro) return gyro_update(page);
+        if (node != kMenuLoad) return original(rdram, ctx, knSelUpdate);
         bool accept = false;
-        if (update_slots(page, false, accept)) {        // B, as func_selection_00401FB0 does it
-            MEM_W(0, at(sel(kSelNext))) = MEM_W(kBack * 4, at(sel(kSelTable)));
-            MEM_W(0, at(sel(kSelGo))) = 1;
-            MEM_W(0, at(sel(kSelFade))) = 1;
+        if (update_slots(page, false, accept)) {
+            menu_back(rdram);
         } else if (accept) {
             start(false);
         }
@@ -884,11 +1161,30 @@ namespace {
         return count;
     }
 
+    // Controls: players 1 and 2, and only who has a controller. The N64 controller has no gyro.
+    void set_controls_rows(uint8_t* rdram) {
+        const unsigned there = bar_nx_controllers() & 3;
+        if (there != 0 && (g_player > 1 || (there & (1u << g_player)) == 0)) g_player = (there & 1) ? 0 : 1;
+        if (g_player > 1) g_player = 0;
+        const auto enable = [rdram](int row, int enabled) { MEM_H(row * kItemSize + kEnabled, at(kControlsItems)) = (int16_t)enabled; };
+        const bool n64 = bar::controls::n64_pad(g_player);
+        enable(kPlayerRow, there == 3 ? 1 : 2);
+        enable(kGyroOnRow, n64 ? 2 : 1);
+        enable(kGyroPageRow, n64 ? 2 : bar::controls::gyro(g_player).on ? 1 : 0);
+        const gpr list = at(list_of(rdram, kPauseControls));
+        if (MEM_H(MEM_H(kSelected, list) * kItemSize + kEnabled, at(kControlsItems)) != 1) MEM_H(kSelected, list) = kProfileRow;
+    }
+
     // One row for each controller; with one, its strength is on the Options page itself.
     void set_rumble_rows(uint8_t* rdram) {
         int ports[4];
         const int count = controllers(ports), lang_words = count > 1 ? kwSelectController : kwIntensity;
         const gpr row = at(kPauseOptionsRows + kRumbleRow * kItemSize), list = at(kPauseRumble + kNodeSize);
+        if (MEM_W(0xA4, at(kSettings)) != 6) {      // a race: Controls
+            MEM_H(kKind, row) = 0;
+            for (int l = 0; l < 3; l++) MEM_W(kText + l * 4, row) = (int32_t)g_word[kwMoreOptions][l];
+            return;
+        }
         MEM_H(kKind, row) = count > 1 ? 0 : 1;
         for (int l = 0; l < 3; l++) MEM_W(kText + l * 4, row) = (int32_t)g_word[lang_words][l];
         MEM_H(kCount, list) = (int16_t)count;
@@ -903,6 +1199,23 @@ namespace {
         if (step == 0) return;
         const int before = bar_nx_rumble(port), now = (before / 10 + step) * 10;
         if (now >= 0 && now <= 100 && now != before) bar_nx_set_rumble(port, now);
+    }
+
+    void controls_step(const Page& page, uint32_t node) {
+        const int row = selected_in(page.rdram, node);
+        if (row == kStrengthRow) return rumble_step(page, node, g_player);
+        const int step = turned(page, node);
+        if (step == 0) return;
+        if (row == kPlayerRow) {
+            g_player ^= 1;
+        } else if (row == kProfileRow) {
+            bar::controls::step_profile(page.rdram, g_player, step);
+        } else if (row == kGyroOnRow) {
+            Gyro g = bar::controls::gyro(g_player);
+            g.on = !g.on;
+            bar::controls::set_gyro(g_player, g);
+        }
+        set_controls_rows(page.rdram);
     }
 
     void open_page(uint8_t* rdram, uint32_t node) {
@@ -991,6 +1304,20 @@ namespace {
             page.call(func_pause_004020F0);
         } else if (node == pau(kPauseOptionsNode) && row == kPauseMoreRow) {
             open_page(rdram, kPauseMore);
+        } else if (node == pau(kPauseOptionsNode) && row == kRumbleRow && MEM_W(0xA4, at(kSettings)) != 6) {
+            open_page(rdram, kPauseControls);
+            set_controls_rows(rdram);
+            if (MEM_H(kPlayerRow * kItemSize + kEnabled, at(kControlsItems)) == 1) MEM_H(kSelected, at(list_of(rdram, kPauseControls))) = kPlayerRow;
+        } else if (node == kPauseControls) {
+            if (row != kGyroPageRow) {
+                controls_step(page, node);
+            } else {
+                g_note = -1;
+                open_page(rdram, kPauseGyro);
+            }
+        } else if (node == kPauseGyro) {
+            if (row < kCentreRow) gyro_step(page, node, 0);
+            else gyro_press(row);
         } else if (node == pau(kPauseOptionsNode) && row == kRumbleRow) {
             int ports[4];
             if (controllers(ports) == 1) {
@@ -1056,11 +1383,15 @@ namespace {
         set_rows(rdram);
         const uint32_t node = current(rdram, true);
         if (node == pau(kPauseOptionsNode)) set_rumble_rows(rdram);
+        if (node == kPauseControls) set_controls_rows(rdram);
         original(rdram, ctx, knPauseUpdate);
         const uint32_t now = current(rdram, true);
         if (node == now) return;
         const uint32_t options = pau(kPauseOptionsNode);
-        if (now == options && (node == kPauseMore || node == kPauseRumble)) {
+        if (now == kPauseControls && node == kPauseGyro) {
+            MEM_H(kSelected, at(list_of(rdram, now))) = bar::controls::gyro(g_player).on ? kGyroPageRow : kGyroOnRow;
+        }
+        if (now == options && (node == kPauseMore || node == kPauseRumble || node == kPauseControls)) {
             MEM_H(kSelected, at(list_of(rdram, now))) = node == kPauseMore ? kPauseMoreRow : kRumbleRow;
         }
         const bool wanted = MEM_W(0xA4, at(kSettings)) == 6 && (now == options || now == kPauseRumble || now == kPauseMore);
@@ -1076,6 +1407,7 @@ namespace {
     }
 
     void draw_backdrop(const Page& page, uint32_t title, int y, int alpha = 0x80) {
+        bar_text_behind();
         page.exported(kFont, 0x28);     // the race's words, so that there is room for the page's: the font keeps 49
         page.box(0x16, 0xE1, 0x12A, 0x10, {0, 0, 0}, alpha);
         page.centred(0xA0, y, 0, kTitle, title);
@@ -1112,7 +1444,7 @@ namespace {
         draw_backdrop(page, (uint32_t)MEM_W(lang * 4, at(pau(kOptionsTitles))), MEM_H(2, pos) + 2 * height - 4);
 
         int ports[4];
-        const bool one = controllers(ports) == 1;
+        const bool battle = MEM_W(0xA4, at(kSettings)) == 6, one = controllers(ports) == 1 && battle;
         begin_bars(page);
         constexpr int kVolumes[3] = {0x20, 0x1C, 0x18};     // Speech, Effects, Music
         for (int i = 0; i < 3; i++) bar(page, MEM_W(kVolumes[i], at(kSettings)), 8, x, y[kSpeechRow + i]);
@@ -1137,7 +1469,7 @@ namespace {
         heading(kSpeechRow, (uint32_t)MEM_W(lang * 8, at(pau(kHeadings))));
         heading(kPauseMoreRow, g_word[kwVideo][lang]);
         if (MEM_H(kDisplayRow * kItemSize + kEnabled, at(items)) != 2) heading(kDisplayRow, (uint32_t)MEM_W(lang * 8 + 4, at(pau(kHeadings))));
-        heading(kRumbleRow, g_word[kwRumble][lang]);
+        heading(kRumbleRow, g_word[battle ? kwRumble : kwControls][lang]);
         page.exported(kFont, 0x28);     // and again: the names are still to come
     }
 
@@ -1149,6 +1481,22 @@ namespace {
         if (node == kPauseMore) {
             draw_backdrop(page, g_word[kwMoreOptions][lang], kTitleY - 14);
             more_draw(page, node, 160);
+        } else if (node == kPauseControls) {
+            set_controls_rows(rdram);
+            draw_backdrop(page, g_word[kwControls][lang], kTitleY - 20);
+            const int strength = bar_nx_rumble(g_player) / 10;
+            draw_values(page, node, kControlsItems, kControlsRows, true, [&](int row) {
+                switch (row) {
+                    case kPlayerRow: return Value{g_player == 0 ? kwOne : kwTwo};
+                    case kProfileRow: return Value{profile_word(g_player)};
+                    case kStrengthRow: return strength > 0 ? Value{-1, strength} : Value{kwOff};
+                    case kGyroOnRow: return Value{bar::controls::gyro(g_player).on ? kwOn : kwOff};
+                    default: return Value{};
+                }
+            });
+        } else if (node == kPauseGyro) {
+            draw_backdrop(page, g_word[kwGyro][lang], kTitleY - 6);
+            gyro_draw(page, node, true);
         } else if (node == kPauseAsk) {
             draw_backdrop(page, g_word[kwAskState][lang], 124);
         } else if (node == kPauseLoad || node == kPauseSave || node == kPauseAfter) {
@@ -1179,13 +1527,13 @@ namespace {
     }
 
     void put_native(uint8_t* rdram, bool paused) {
-        constexpr recomp_func_t* kFunctions[kNatives] = {sel_action, sel_draw, sel_update, sel_enter, sel_exit, pause_action, pause_draw,
+        constexpr recomp_func_t* kFunctions[kAllNatives] = {sel_action, sel_draw, sel_update, sel_enter, sel_exit, pause_action, pause_draw,
                                                          pause_slots, pause_update, pause_page_draw, pause_options, sel_language, sel_language_row,
-                                                         pause_saving, pause_paks, pause_paks_draw};
-        for (int i = 0; i < kNatives; i++) {
+                                                         pause_saving, pause_paks, pause_paks_draw, open_gyro};
+        for (int i = 0; i < kAllNatives; i++) {
             const uint32_t address = kNative + (uint32_t)i * 4;
             recomp::overlays::add_loaded_function((int32_t)address, kFunctions[i]);
-            if (kPlace[i].paused == paused) MEM_W(kPlace[i].index * 4, at(paused ? pau(kPauseTable) : sel(kSelTable))) = (int32_t)address;
+            if (i < kNatives && kPlace[i].paused == paused) MEM_W(kPlace[i].index * 4, at(paused ? pau(kPauseTable) : sel(kSelTable))) = (int32_t)address;
         }
         // Which of the two ways to save the game's own question is about.
         for (int i = 0; paused && i < 6; i++) MEM_W(i * 4, at(pau(kSavingTitles))) = (int32_t)g_word[kwSaveToPak][i % 3];
@@ -1287,6 +1635,7 @@ extern "C" void bar_menus_state_loaded(uint8_t* rdram) {
             set_list(rdram, sel(kOptionsList), 10, sel(kOptionsItems));
             install_menu(rdram);
         } else {
+            put_menu_pages(rdram);
             put_native(rdram, false);
         }
     }
@@ -1295,11 +1644,31 @@ extern "C" void bar_menus_state_loaded(uint8_t* rdram) {
             set_list(rdram, pau(kPauseOptionsList), 7, pau(kPauseOptionsItems));
             install_pause(rdram);
         } else {
+            put_pause_pages(rdram, MEM_W(0xA4, at(kSettings)) == 6);
             put_native(rdram, true);
             const uint32_t node = current(rdram, true);
             g_battle_bars = MEM_W(0xA4, at(kSettings)) == 6 && (node == pau(kPauseOptionsNode) || node == kPauseMore || node == kPauseRumble);
         }
     }
+}
+
+// bar_text.cpp: how far a text of the page that is on the screen may go to the left and right. False when there is none.
+constexpr uint32_t kCheatsPage = 0x1FB58;
+extern "C" int bar_menus_card(uint8_t* rdram, int* left, int* right, uint32_t* page) {
+    const int state = MEM_W(0xA4, at(kSettings));
+    if ((state == 5 || state == 6) && pause_in_memory(rdram) && current(rdram, true) != 0) {
+        *page = current(rdram, true) < kMemory ? current(rdram, true) - pau(0) : current(rdram, true);
+        *left = 0x16 + 10;          // the dark box, draw_backdrop
+        *right = 0x12A - 10;
+        return 1;
+    }
+    if (state == 14 && menu_in_memory(rdram)) {
+        *page = current(rdram, false) < kMemory ? current(rdram, false) - sel(0) : current(rdram, false);
+        *left = 34;                 // the slide's frame
+        *right = *page == kCheatsPage ? 279 : 290;      // the cheats are cut off at the edge of the picture
+        return 1;
+    }
+    return 0;
 }
 
 // func_selection_00413FC4: the title of a page of the menus. 1 when it has been drawn here.
@@ -1310,11 +1679,23 @@ extern "C" int bar_menus_title(uint8_t* rdram, recomp_context* ctx) {
                                       {T, 40, 47, 0}, {C, 28, 33, 0}, {T, 17, 24, 0}, {C, 28, 33, 0}, {E, 24, 32, 1}};
     constexpr Letters kMoreTitle[] = {{M, 0, 14, 0}, {C, 39, 47, 0}, {C, 33, 39, 0}, {E, 24, 32, 1}, {O, 3, 58, 0}};
     const uint32_t node = current(rdram, false);
+    if (node == kMenuGyro) {        // no picture of the game has a G
+        bar::portuguese::draw_title(rdram, ctx, "GYRO");
+        return 1;
+    }
     if (bar::portuguese::title(rdram, ctx, node == kMenuLoad ? "CARREGAR JOGO" : node == kMenuMore ? "MAIS OP\xC7\xD5""ES" : nullptr)) return 1;
     if (node == kMenuLoad) draw_title({rdram, ctx}, kLoadTitle, sizeof(kLoadTitle) / sizeof(*kLoadTitle), 0x2D);
     else if (node == kMenuMore) draw_title({rdram, ctx}, kMoreTitle, sizeof(kMoreTitle) / sizeof(*kMoreTitle), 0x2B);
     else return 0;
     return 1;
+}
+
+// bar_controller.cpp: Y on a player's controller screen has switched the gyro on.
+extern "C" void bar_menus_open_gyro(uint8_t* rdram, int port) {
+    g_player = port;
+    MEM_W(0, at(sel(kSelNext))) = (int32_t)(kNative + knOpenGyro * 4);
+    MEM_W(0, at(sel(kSelGo))) = 1;
+    MEM_W(0, at(sel(kSelFade))) = 0;
 }
 
 // func_selection_004078D4 opens the options page and shows the last row, Cheats, by its number (9).

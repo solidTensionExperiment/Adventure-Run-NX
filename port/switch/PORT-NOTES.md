@@ -31,13 +31,13 @@ the switch that re-derives it, keep negative results, mark inference as inferenc
 | `hd_pack.cpp` | the same: the HD textures (*HD textures*) |
 | `log_switch.cpp` | `bar.log`, written to the card by the main thread only |
 | `crack_fill.cpp`, `anti_alias.cpp`, `sun_query.cpp`, `scene_pass.h` | the same: the passes over the finished 3D scene, and how much of the sun one sees |
-| `input_switch.cpp` | libnx pads (Nintendo's N64 controller too) to N64 controllers, steering by tilt for the Wheel pattern, the right stick as buttons, and the Rumble Pak's motor on the controllers' vibration |
+| `input_switch.cpp` | libnx pads (Nintendo's N64 controller too) to N64 controllers, steering by tilt (the gyro of a control profile), the right stick as buttons, and the Rumble Pak's motor on the controllers' vibration |
 | `port_menu.cpp`, `menu_overlay.cpp` | the port's menu, and the part of it compiled into the GLideN64 library that lays it over the picture (*The port's menu*) |
 | `pak_switch.cpp` | Controller Pak store and the stubs for the PC port's input and RT64 hooks |
 | `audio_switch.cpp` | SDL queued audio |
 | `clocks_switch.cpp`, `clock_policy.h`, `sysclk_client.cpp` | the CPU's and the GPU's clocks through `clkrst`, when they change, and whether sys-clk sets them (*Auto Overclock*) |
 | `language.h` | whether the language is Portuguese, for the port's own texts (*Portuguese*) |
-| `settings_switch.cpp` | `settings.ini`; `settings_version` lets a changed default reach an existing file once (version 2: `widescreen` 0 -> 1) |
+| `settings_switch.cpp` | `settings.ini`; `settings_version` lets a changed default reach an existing file once (version 2: `widescreen` 0 -> 1; version 6: the picture's keys twice, `handheld.` and `docked.`) |
 | `threads_switch.c`, `ultramodern_switch.cpp` | thread stacks, detach, core placement and priorities |
 | `crash_switch.c` | libnx exception handler: registers and backtrace into `bar.log` |
 | `mman_switch.c` | `mmap`/`munmap` over `malloc` for the runtime |
@@ -628,7 +628,7 @@ game's tables.
   (about 40 ms on the PC), after the N64 one's area is filled in from its surroundings. The first
   version came out with combed edges: the picture's odd rows are stored with their 32-bit halves
   swapped, for texture memory.
-* **Wheel** adds the controller's tilt to the left stick while driving (`steer_by_tilt` in
+* **Wheel** (until 1.1.3; since then the *Gyro* of every profile, *Controls, gyro and two sets of video options*) adds the controller's tilt to the left stick while driving (`steer_by_tilt` in
   `input_switch.cpp`). It follows the direction of gravity in the controller's axes with the gyro, pulled
   to the accelerometer over 0.3 s, and takes the angle of the left-right axis from level, so it does not
   drift and does not depend on how far the controller leans back. hid's axes (x right, y to the top
@@ -805,6 +805,28 @@ layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `s
 
 Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
 (`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
+
+## Controls, gyro and two sets of video options (1.1.4)
+
+The user's wishes of 2026-12-23. Everything below ran in the host test only; no console has seen it yet.
+
+* **Profiles.** `bar_controller.cpp` keeps, for players 1 and 2 and each kind of controller, a profile, three Custom maps and four gyro settings, 32 numbers in
+  `controls.<kind>.<player>` (`Profiles`). The game knows one Custom: the active one stands in its settings block. Lines with the 10 numbers of 1.1.3 are read and
+  written anew; an old Wheel becomes Standard with the gyro on at the level nearest to `wheel_angle` (host run `mig`: 35 degrees, inverted, became level 4, inverted).
+  Players 3 and 4 are no longer offered, as in the original: they play in Beetle Battles only.
+* **Gyro.** `bar_gyro.h` turns degrees into the N64 stick's -80 to 80. The page is `bar_menus.cpp`'s, one for the menus and one for the pause. *Set Center* takes the
+  tilt of the moment. Host runs `gl` and `gr`, tilted 20 degrees to the left and to the right with the gas held: the minimap turns opposite ways.
+  The direction on the console rests on hid's axes, still *inferred*; *Direction > Inverted* is there for the case that it is wrong. It does not steer in a Beetle Battle.
+* **Frame Rate.** `bar_nx_frame_rate()` sets the game's own frame divider (`D_8001F7C0`) in states 3, 5 and 6. Measured with `BAR_DBG_DT=1`,
+  frames for each second that the game simulated: 29.7 driving and 29.9 paused at 30 (`f30`, `p30`). At 45 no sample of a second was above 49.6 (`f45`, `p45`), at 60 the best
+  were 62.4 and 61.3 (`f60`, `p60`), but the averages (37 to 38 and 43 to 44) are this PC's, which draws with llvmpipe. That a console holds a steady 45 is *inference* from the
+  pattern written: two frames of one field and one of two.
+* **Two sets.** `VideoSettings video[2]`; `appletGetOperationMode()` says which holds, at the start and on the applet's hook. Run `dk` with `dock@35;undock@40.5;dock@51`:
+  a change made in the dock stays there, handheld mode keeps its own, both menus name the mode and change while they are open.
+* **Texts.** English has the longest titles, as the game takes a smaller font only for German and French: *Save to Controller Pak?* left its box in the original
+  too. `bar_text.cpp` makes such a text smaller ([rule W](../../docs/technical/07-codegen-fixups-and-patches.md#rule-w--portuguese)). Portuguese words much wider than the
+  English, German and French of the same place were shortened by a list of widths taken from the fonts (`BAR_DBG_TEXT=words`).
+  A state saved in English and loaded in Portuguese has the fonts without accents, so its race shows *Opcoes*; a race started in Portuguese has them.
 
 ## Signs, a save state after a championship race, the flash (1.1.3)
 

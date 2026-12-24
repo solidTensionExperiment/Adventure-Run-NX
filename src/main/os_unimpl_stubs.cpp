@@ -56,6 +56,7 @@ extern "C" void bar_rt64_set_game_state(unsigned int state);
 extern "C" void bar_nx_set_wide_scene(int wide);
 // port/switch/platform/input_switch.cpp: a Beetle Battle is being driven, and its fixed buttons are moved.
 extern "C" void bar_nx_set_battle(int battle);
+extern "C" int bar_nx_frame_rate();
 #endif
 
 // And the pause flag. A paused race still reads currentGameState == 5, but the two screens want
@@ -519,12 +520,19 @@ extern "C" void __osSiRawStartDma_recomp(uint8_t* rdram, recomp_context* ctx) {
                 return (hz > 0 && hz < 60) ? ((60 / hz) - 1) : 0;
             }();
 
-            // Only write on a change: the value is the game's, and there is no reason to fight it
-            // every frame.
-            const int want = (st == 2) ? attract_frames : 0;
-            static int applied = -1;
-            if (want != applied) {
-                applied = want;
+            // Compared with what is there and not with what was written last: a save state brings its own value.
+            int want = (st == 2) ? attract_frames : 0;
+#if defined(__SWITCH__)
+            // Options > Video > More Options, Frame Rate: races, battles and the demo at 30 or 45 instead of 60. For 45
+            // every third frame lasts two fields: this runs once a frame of the game.
+            if ((st == 3) || (st == 5) || (st == 6)) {
+                static int turn = 0;
+                const int rate = bar_nx_frame_rate();
+                turn = (turn + 1) % 3;
+                want = (rate <= 30) ? 1 : ((rate < 60) && (turn == 0)) ? 1 : 0;
+            }
+#endif
+            if (want != MEM_W(0, (int64_t)(int32_t)0x8001F7C0)) {
                 MEM_W(0, (int64_t)(int32_t)0x8001F7C0) = want;
                 if (std::getenv("BAR_DBG_STATE") != nullptr) {
                     std::fprintf(stderr, "[beetle-adventure-racing-recomp] frame limiter D_8001F7C0 -> %d "

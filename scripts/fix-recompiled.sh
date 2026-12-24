@@ -857,10 +857,14 @@ require "$(count_in_funcs '^        bar_rumble_page(rdram);$')" 1 \
 # (W) Portuguese (src/main/bar_portuguese.cpp): the strings that the game measures and prints pass through a dictionary, and
 # the fonts it loads get the letters with accents.
 #   * text     top of _uvFontStrWidth ($a0 the font, $a1 the string) and uvFontPrintStr ($a2 the string; the font is the
-#              module's current one, module data 0x9EC)
+#              module's current one, module data 0x9EC). The second goes through src/main/bar_text.cpp, which also makes a
+#              text that is too wide narrower, and before its return puts the module's scale back
+#   * size     top of uvFontMsgGenDlist ($a1 a printed text): the module's sprite scales only with an attribute that the
+#              game never sets
 #   * letters  before the return of func_uvfontld_rom_00400050, $v0 the font
 font_functions="_uvFontStrWidth
 uvFontPrintStr
+uvFontMsgGenDlist
 func_uvfontld_rom_00400050"
 font_pattern="$(printf '%s\n' "$font_functions" | sed 's/.*/RECOMP_FUNC void &(/')"
 for f in $(grep -lF -- "$font_pattern" "$RF"/*.c); do
@@ -873,12 +877,23 @@ for f in $(grep -lF -- "$font_pattern" "$RF"/*.c); do
                 print "        bar_font_loaded(rdram, ctx);"
                 print "    }"
             }
+            /^    return;/ && fn == "uvFontPrintStr" {
+                print "    { extern void bar_font_printed(uint8_t*); bar_font_printed(rdram); }  // BAR WORDS: src/main/bar_text.cpp"
+            }
             { print }
+            /^    int c1cs = 0;/ && fn == "uvFontMsgGenDlist" {
+                print "    { extern void bar_font_sprite(uint8_t*, uint32_t); bar_font_sprite(rdram, (uint32_t)ctx->r5); }  // BAR WORDS: src/main/bar_text.cpp"
+            }
             /^    int c1cs = 0;/ && (fn == "_uvFontStrWidth" || fn == "uvFontPrintStr") {
-                print "    { /* BAR WORDS: text (src/main/bar_portuguese.cpp) */"
-                print "        extern uint32_t bar_font_text(uint8_t*, uint32_t, uint32_t);"
-                if (fn == "_uvFontStrWidth") print "        ctx->r5 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r5, (uint32_t)ctx->r4);"
-                else print "        ctx->r6 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r6, (uint32_t)MEM_W(0, (gpr)ADD32(section_addresses[287], 0X9EC)));"
+                if (fn == "_uvFontStrWidth") {
+                    print "    { /* BAR WORDS: text (src/main/bar_portuguese.cpp) */"
+                    print "        extern uint32_t bar_font_text(uint8_t*, uint32_t, uint32_t);"
+                    print "        ctx->r5 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r5, (uint32_t)ctx->r4);"
+                } else {
+                    print "    { /* BAR WORDS: text (src/main/bar_text.cpp) */"
+                    print "        extern void bar_font_print(uint8_t*, recomp_context*);"
+                    print "        bar_font_print(rdram, ctx);"
+                }
                 print "    }"
             }
         ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
@@ -886,8 +901,12 @@ for f in $(grep -lF -- "$font_pattern" "$RF"/*.c); do
 done
 require "$(count_in_funcs '^        ctx->r5 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r5, (uint32_t)ctx->r4);$')" 1 \
     "the width of a text in Portuguese" "_uvFontStrWidth ... int c1cs = 0;"
-require "$(count_in_funcs '^        ctx->r6 = (int32_t)bar_font_text(rdram, (uint32_t)ctx->r6, ')" 1 \
+require "$(count_in_funcs '^        bar_font_print(rdram, ctx);$')" 1 \
     "a text in Portuguese" "uvFontPrintStr ... int c1cs = 0;"
+require "$(count_in_funcs 'bar_font_printed(rdram); }')" 1 \
+    "the text's scale put back" "uvFontPrintStr ... return;"
+require "$(count_in_funcs 'bar_font_sprite(rdram, (uint32_t)ctx->r5); }')" 1 \
+    "the text's scale used" "uvFontMsgGenDlist ... int c1cs = 0;"
 require "$(count_in_funcs '^        bar_font_loaded(rdram, ctx);$')" 1 \
     "the letters with accents" "func_uvfontld_rom_00400050 ... return;"
 

@@ -12,19 +12,19 @@ It is not an emulator.
 ## What it does
 
 * Races, the flight over the track, results, replays and the intro in 16:9, with the HUD at the screen's edges
-* Four resolutions, from the N64's 320x240 up to 1280x960, changed while playing
+* Four resolutions, from the N64's 320x240 up to 1280x960, and 30, 45 or 60 frames per second, changed while playing and kept apart for the dock and handheld mode
 * Anti-aliasing, and a longer view than the original's
 * Optional HD textures (4x), which you make on a PC from your own ROM
-* Joy-Cons, Pro Controller, Nintendo's N64 controller and up to four players, each with their own controls; steering by tilting the controller, free
-  button mapping, and the right stick to look around or as four more buttons
+* Joy-Cons, Pro Controller, Nintendo's N64 controller and up to four players, three custom profiles with free button mapping, steering by
+  tilting the controller with its own settings for each profile, and the right stick to look around or as four more buttons
 * Vibration where the N64 game used the Rumble Pak
-* Its options in the game's own menus, in the game's own style: resolution, 16:9 or 4:3, anti-aliasing, HD textures and rumble
+* Its options in the game's own menus, in the game's own style: resolution, frame rate, 16:9 or 4:3, anti-aliasing, HD textures, controls and rumble
 * Four save states with pictures, from the pause menu and the main menu
 * A menu over the game as well, with − and + held for two seconds
 * Saves in the same Controller Pak format as the PC port
 
-**Status, version 1.1.3:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
-0.6.0 runs on a console too. So does 0.6.1. 0.7.0 adds save states, five screen shaders and clearer fences in the HD textures; 1.0 adds a choice between 16:9 and the original 4:3, and mends loading a Beetle Battle's state after a restart; 1.1 puts the port's options, rumble and save states into the game's own menus and leaves the screen shaders out; 1.1.1 adds Portuguese (Brazil), raises and lowers the clocks by itself in handheld mode, and brings the shaders back as a beta; 1.1.2 shows a picture of the game and tips about the port while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, mends a flash in the menus with a shader on and has a PVM Monitor shader in place of Scanlines. These six were checked on Linux with the port's host test, not yet on a console.
+**Status, version 1.1.4:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
+0.6.0 runs on a console too. So does 0.6.1. 0.7.0 adds save states, five screen shaders and clearer fences in the HD textures; 1.0 adds a choice between 16:9 and the original 4:3, and mends loading a Beetle Battle's state after a restart; 1.1 puts the port's options, rumble and save states into the game's own menus and leaves the screen shaders out; 1.1.1 adds Portuguese (Brazil), raises and lowers the clocks by itself in handheld mode, and brings the shaders back as a beta; 1.1.2 shows a picture of the game and tips about the port while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, mends a flash in the menus with a shader on and has a PVM Monitor shader in place of Scanlines; 1.1.4 has three custom control profiles, steering by gyro with its own settings for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes. These seven were checked on Linux with the port's host test, not yet on a console.
 
 ## Documentation
 
