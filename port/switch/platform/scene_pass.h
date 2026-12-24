@@ -20,8 +20,8 @@ struct Region {
 
 // A frame's scene is complete in `region` and its 2D layer not yet drawn; on the gfx thread.
 void fill_cracks(const FrameBuffer& buffer, const Region& region);
-// `over_2d`: something 2D is behind the scene (a menu). Only what has depth, and its edges, changes.
-void anti_alias(const FrameBuffer& buffer, const Region& region, bool over_2d);
+// `over_2d`: something 2D is behind the scene (a menu). Only what has depth, and its edges, changes. `level`: 1 low, 2 medium, 3 high.
+void anti_alias(const FrameBuffer& buffer, const Region& region, bool over_2d, int level);
 
 namespace pass {
     // One triangle over the whole viewport.

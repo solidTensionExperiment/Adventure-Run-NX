@@ -117,7 +117,7 @@ namespace {
     }
 }
 
-std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool soft) {
+std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool soft, void (*between)()) {
     std::vector<Letter> out;
     const float ink = soft ? 0.45f : 0.3f;
     int cap_top = 0, cap_bottom = 0, x_top = 0, x_bottom = 0;
@@ -127,6 +127,7 @@ std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool s
     const float pen = std::max(cap * 0.125f, 1.0f);
 
     for (const Recipe& r : kRecipes) {
+        if (between != nullptr) between();
         const bool lower = r.base >= 'a';
         Glyph base = font.glyph((unsigned char)r.base);
         int top = 0, bottom = 0;

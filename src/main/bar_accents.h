@@ -26,7 +26,8 @@ struct Letter {
 };
 
 // All that can be made from the letters the font has. `soft` for a font of blurred letters (the shadows of another).
-std::vector<Letter> letters(const Font& font, bool soft);
+// `between` is called before each of them.
+std::vector<Letter> letters(const Font& font, bool soft, void (*between)() = nullptr);
 
 // The letter without its accent, for a font that does not have it.
 char plain(unsigned char latin1);

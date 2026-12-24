@@ -24,7 +24,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -36,17 +39,20 @@
 // port/switch/platform/settings_switch.cpp, game_font.cpp: a character of UVFT file 0 or 6, accents included; its width.
 extern "C" {
     int bar_nx_option(int option);
+    void bar_nx_set_option(int option, int value);
     int bar_nx_font_glyph(int font, unsigned char code, int* height, const uint8_t** alpha);
 
     void _uvMemAllocAlign8(uint8_t* rdram, recomp_context* ctx);        // bytes
     void _uvMemFree(uint8_t* rdram, recomp_context* ctx);
+
+    void bar_breathe();                 // bar_preempt.cpp: lets the sound have its turn in long work
 }
 
 namespace {
     constexpr int kSelection = 167, kCarAnim = 29;      // section indices in the recompiled ELF
     constexpr uint32_t kLanguage = 0x80025CF0 + 0x174;
     constexpr uint32_t kGfxMgr = 0x80025C08, kGfxState = 0x80025C44;
-    constexpr int kPortugueseOption = 7;                // bar_nx_option
+    constexpr int kPortugueseOption = 7, kGameLanguageOption = 12;      // bar_nx_option
     constexpr uint32_t kPortStrings = 0x80FFC000, kPortStringsEnd = 0x80FFDE00;     // bar_menus.cpp's
     constexpr uint32_t kScratch = kPortStringsEnd;      // one string, 0x80 bytes
     constexpr int kPrinted = 50;                        // characters that the font prints
@@ -99,6 +105,8 @@ namespace {
 
     // "" when there is nothing to translate in it.
     bool translate(const std::string& text, From from, std::string& out, int depth = 0) {
+        // Spaces and all: the port has words that differ from others only in one at the end.
+        if (from == From::Port && depth == 0 && look_up(text, from, out)) return true;
         size_t first = 0, last = text.size();
         while (first < last && text[first] == ' ') first++;
         while (last > first && text[last - 1] == ' ') last--;
@@ -214,6 +222,7 @@ namespace {
                 pen += kSpaceWidth;
                 continue;
             }
+            bar_breathe();
             const float middle = pen + (float)g.width / 2, along = middle / total * 2.0f - 1.0f;
             const float turn = line.angle + (index++ % 2 == 0 ? line.sway : -line.sway) - (line.arc != 0.0f ? along * 4.0f * line.arc / (total * line.sx) : 0.0f);
             // The letter's middle on the page.
@@ -229,6 +238,7 @@ namespace {
                 return (a(x0, y0) * (1 - fx) + a(x0 + 1, y0) * fx) * (1 - fy) + (a(x0, y0 + 1) * (1 - fx) + a(x0 + 1, y0 + 1) * fx) * fy;
             };
             for (int y = std::max((int)(my - reach), 0); y < std::min((int)(my + reach) + 1, to.h); y++) {
+                bar_breathe();
                 for (int x = std::max((int)(mx - reach), 0); x < std::min((int)(mx + reach) + 1, to.w); x++) {
                     float sum = 0.0f, row = 0.0f;
                     for (int s = 0; s < n * n; s++) {
@@ -258,6 +268,7 @@ namespace {
         Plane out(from.w, from.h);
         const int reach = (int)std::ceil(solid + fade);
         for (int y = 0; y < from.h; y++) {
+            bar_breathe();
             for (int x = 0; x < from.w; x++) {
                 float best = 0.0f;
                 for (int dy = -reach; dy <= reach; dy++) {
@@ -285,6 +296,7 @@ namespace {
             const Plane& in = pass == 0 ? from : middle;
             Plane& to = pass == 0 ? middle : out;
             for (int y = 0; y < from.h; y++) {
+                bar_breathe();
                 for (int x = 0; x < from.w; x++) {
                     float sum = 0.0f;
                     for (int d = -reach; d <= reach; d++) sum += weight[(size_t)(d + reach)] * (pass == 0 ? in.get(x + d, y) : in.get(x, y + d));
@@ -538,27 +550,28 @@ namespace {
     constexpr int kFine = 3, kTitleHeight = 18;
     constexpr float kTitleSize = 0.67f;                 // of font 6, which makes capitals as high as in the game's titles
     constexpr uint32_t kTitleListSize = 0x780;          // three of them after the picture
-    struct Title { std::string text; int width = 0; uint32_t sum = 0; };
-    Title g_title;
+    // By the number in the game's table of them (func_selection_00413FC4); the controllers' get a number, 1 to 4.
+    constexpr int kControllerTitle = 13;
+    constexpr const char* kTitles[16] = {
+        "MENU PRINCIPAL", "PISTAS", "ARENAS", "ADVERS\xC1RIOS", "CARROS", "CARROS", "C\xC2MBIO", "CIRCUITOS", "DIFICULDADE", "RECORDES",
+        "TIPO DE CORRIDA", "ADVERS\xC1RIOS", "OP\xC7\xD5""ES", "CONTROLE", nullptr, "SEU NOME"};
+    constexpr const char* kPortTitles[] = {"CARREGAR JOGO", "MAIS OP\xC7\xD5""ES"};       // bar_menus.cpp's
+    constexpr const char* kGyroTitle = "GYRO";                                          // in every language
 
-    uint32_t title_sum(uint8_t* rdram) {        // a few of its pixels: whether they are still there
-        uint32_t h = 2166136261u;
-        for (int i = 0; i < 64; i++) h = (h ^ (uint32_t)MEM_W(((g_title.width * kFine * kTitleHeight * kFine * 2 / 64) * i) & ~3, at(kTitlePixels))) * 16777619u;
-        return h;
-    }
+    struct Title { int width = 0; std::vector<uint32_t> pixels; };      // two pixels in each, as in the game's memory
 
-    void make_title(uint8_t* rdram, const std::string& text) {
+    Title make_title(const std::string& text) {
         constexpr float kGlow[4][3] = {{0.444f, 0.594f, 0.398f}, {0.418f, 0.312f, -0.076f}, {-0.307f, -0.297f, 0.047f}, {0.492f, 0.223f, 0.001f}};
         constexpr int kLeft = 5, kTop = 4;
-        g_title.width = ((int)std::ceil(text_width(6, text) * kTitleSize) + 2 * kLeft + 3) & ~3;
-        const int w = g_title.width * kFine, h = kTitleHeight * kFine;
-        if (kTitlePixels + (uint32_t)(w * h * 2) > kTitleEnd - 3 * kTitleListSize) {
-            g_title.text.clear();
-            return;
-        }
+        Title title;
+        const int width = ((int)std::ceil(text_width(6, text) * kTitleSize) + 2 * kLeft + 3) & ~3;
+        const int w = width * kFine, h = kTitleHeight * kFine;
+        if (kTitlePixels + (uint32_t)(w * h * 2) > kTitleEnd - 3 * kTitleListSize) return title;
         Plane cover(w, h);
         put_text(cover, 6, text, {kLeft * kFine, kTop * kFine, kFine * kTitleSize, kFine * kTitleSize});
         const Plane near = blurred(cover, 1.2f * kFine), far = blurred(cover, 1.4f * kFine);
+        title.width = width;
+        title.pixels.resize((size_t)(w * h / 2));
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 const float parts[4] = {cover(x, y), near(x, y), far(x, y), std::min(far(x, y) * 7.0f, 1.0f)};
@@ -566,16 +579,111 @@ namespace {
                 for (int i = 0; i < 3; i++) {
                     for (int p = 0; p < 4; p++) c[i] += parts[p] * kGlow[p][i];
                 }
-                MEM_H((y * w + x) * 2, at(kTitlePixels)) = (int16_t)packed({c[0], c[1], c[2]}, 1);
+                const int i = y * w + x;
+                title.pixels[(size_t)(i / 2)] |= (uint32_t)packed({c[0], c[1], c[2]}, 1) << (i % 2 == 0 ? 16 : 0);
             }
         }
+        return title;
+    }
+
+    // One takes 17 to 37 ms on a PC and many times that on the Switch. Drawn when its page opened, it stopped the game and
+    // its sound at every page of the menus. So another thread draws them all as soon as the game starts. One that is not
+    // there yet is the next it draws, and the page is without a title until then.
+    class Titles {
+    public:
+        ~Titles() {
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                wanted_.clear();
+            }
+            if (thread_.joinable()) thread_.join();
+        }
+        // Null while there is none. They stay where they are once made.
+        const Title* find(const std::string& text) {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            const auto found = made_.find(text);
+            if (found != made_.end()) return &found->second;
+            if (text != drawing_ && (wanted_.empty() || wanted_.front() != text)) {
+                wanted_.push_front(text);
+                start();
+            }
+            return nullptr;
+        }
+        void prepare(bool portuguese) {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            bool& before = portuguese ? all_ : gyro_;
+            if (before) return;
+            before = true;
+            wanted_.push_back(kGyroTitle);
+            if (portuguese) {
+                for (int i = 0; i < 16; i++) {
+                    if (kTitles[i] == nullptr) continue;
+                    if (i != kControllerTitle) wanted_.push_back(kTitles[i]);
+                    else for (int player = 1; player <= 4; player++) wanted_.push_back(std::string(kTitles[i]) + " " + std::to_string(player));
+                }
+                for (const char* const title : kPortTitles) wanted_.push_back(title);
+            }
+            start();
+        }
+
+    private:
+        void start() {      // with the lock
+            if (running_) return;
+            if (thread_.joinable()) thread_.join();         // it has left its loop
+            running_ = true;
+            thread_ = std::thread([this] { work(); });
+        }
+        void work() {
+            for (;;) {
+                {
+                    const std::lock_guard<std::mutex> lock(mutex_);
+                    while (!wanted_.empty() && made_.count(wanted_.front()) != 0) wanted_.pop_front();
+                    if (wanted_.empty()) {
+                        running_ = false;
+                        return;
+                    }
+                    drawing_ = wanted_.front();
+                    wanted_.pop_front();
+                }
+                Title title = make_title(drawing_);
+                const std::lock_guard<std::mutex> lock(mutex_);
+                made_.emplace(drawing_, std::move(title));
+                drawing_.clear();
+            }
+        }
+
+        std::mutex mutex_;
+        std::unordered_map<std::string, Title> made_;
+        std::deque<std::string> wanted_;
+        std::string drawing_;
+        std::thread thread_;
+        bool running_ = false, all_ = false, gyro_ = false;
+    };
+    Titles g_titles;
+
+    // The one in the game's memory.
+    struct Shown { std::string text; int width = 0; uint32_t sum = 0; };
+    Shown g_title;
+
+    uint32_t title_sum(uint8_t* rdram) {        // a few of its pixels: whether they are still there
+        uint32_t h = 2166136261u;
+        for (int i = 0; i < 64; i++) h = (h ^ (uint32_t)MEM_W(((g_title.width * kFine * kTitleHeight * kFine * 2 / 64) * i) & ~3, at(kTitlePixels))) * 16777619u;
+        return h;
+    }
+
+    // False while it is not there to be shown.
+    bool put_title(uint8_t* rdram, const std::string& text) {
+        const Title* const title = g_titles.find(text);
+        if (title == nullptr || title->width == 0) return false;
+        for (size_t i = 0; i < title->pixels.size(); i++) MEM_W((int)(i * 4), at(kTitlePixels)) = (int32_t)title->pixels[i];
         g_title.text = text;
+        g_title.width = title->width;
         g_title.sum = title_sum(rdram);
+        return true;
     }
 
     void draw_title(uint8_t* rdram, recomp_context* ctx, const std::string& text) {
-        if (g_title.text != text || title_sum(rdram) != g_title.sum) make_title(rdram, text);
-        if (g_title.text.empty()) return;
+        if ((g_title.text != text || title_sum(rdram) != g_title.sum) && !put_title(rdram, text)) return;
         constexpr int kLeft = 0x2B, kBottom = 0xCE;         // where the game has them; y from the bottom of the screen
         const uint32_t w = (uint32_t)(g_title.width * kFine), h = kTitleHeight * kFine;
         const uint32_t left = kLeft, top = 240 - (kBottom + kTitleHeight - 1);
@@ -642,6 +750,7 @@ namespace {
                 }
             }
             for (int pass = 0; pass < 250; pass++) {
+                bar_breathe();
                 for (int y = y0; y < y1; y++) {
                     for (int x = x0; x < x1; x++) {
                         const size_t i = (size_t)(y * kBattleW + x);
@@ -773,19 +882,26 @@ extern "C" int bar_portuguese_pair(int index, const char** english, const char**
 
 bool bar::portuguese::chosen(uint8_t* rdram) { return on(rdram); }
 
+// Between two of the game's frames: its own language, when it changes, goes to settings.ini, where the tips of the next start
+// find it. The game itself does not save it and starts in English.
+extern "C" void bar_language_frame(uint8_t* rdram) {
+    static int last = 0;
+    const int now = MEM_W(0, at(kLanguage));
+    if (now == last || now < 0 || now > 2) return;
+    last = now;
+    bar_nx_set_option(kGameLanguageOption, now);
+}
+
 // The title of a page of the menus; `text` is one of the port's own pages', else null.
 bool bar::portuguese::title(uint8_t* rdram, recomp_context* ctx, const char* text) {
-    // By the number in the game's table of them (func_selection_00413FC4).
-    static constexpr const char* kTitles[16] = {
-        "MENU PRINCIPAL", "PISTAS", "ARENAS", "ADVERS\xC1RIOS", "CARROS", "CARROS", "C\xC2MBIO", "CIRCUITOS", "DIFICULDADE", "RECORDES",
-        "TIPO DE CORRIDA", "ADVERS\xC1RIOS", "OP\xC7\xD5""ES", "CONTROLE", nullptr, "SEU NOME"};
     if (!on(rdram)) return false;
+    g_titles.prepare(true);
     std::string name = text != nullptr ? text : "";
     if (text == nullptr) {
         const int page = MEM_W(0, at(sel(kPageTitle)));
         if (page < 0 || page >= 16 || kTitles[page] == nullptr) return false;
         name = kTitles[page];
-        if (page == 13) name += " " + std::to_string(MEM_H(0, at(sel(0x20DF0))) + 1);      // the player whose controller it is
+        if (page == kControllerTitle) name += " " + std::to_string(MEM_H(0, at(sel(0x20DF0))) + 1);      // the player whose controller it is
     }
     return bar::portuguese::draw_title(rdram, ctx, name.c_str());
 }
@@ -834,7 +950,10 @@ extern "C" uint32_t bar_font_text(uint8_t* rdram, uint32_t text, uint32_t font) 
 // func_uvfontld_rom_00400050 as it returns, with the font it has just read: { characters, s32 images, u8 format, size, glyphs,
 // images[] }. The texts' fonts get the letters with accents, in pages like their own, from the game's memory, where
 // func_uvfontld_rom_00400324 frees them with the rest.
+//
+// Every page of the menus loads its fonts again, and the letters are 3.5 ms of work on a PC: they are kept.
 extern "C" void bar_font_loaded(uint8_t* rdram, recomp_context* ctx) {
+    g_titles.prepare(bar_nx_option(kPortugueseOption) != 0);
     const uint32_t font = (uint32_t)ctx->r2;
     enum { kCharacters = 0, kImages = 4, kSize = 9, kGlyphs = 0xC, kImage = 0x10, kMostImages = 40, kEntry = 16 };
     constexpr int kRow = 152, kPageBytes = 4096, kPageRows = kPageBytes / kRow;     // texture memory's size
@@ -864,7 +983,22 @@ extern "C" void bar_font_loaded(uint8_t* rdram, recomp_context* ctx) {
     };
     const uint32_t old_glyphs = (uint32_t)MEM_W(kGlyphs, at(font)), old_characters = (uint32_t)MEM_W(kCharacters, at(font));
     const bool shadows = characters.size() == 82;       // font 2: font 0, blurred
-    std::vector<bar::accents::Letter> letters = bar::accents::letters(GameFont(rdram, characters, old_glyphs), shadows);
+    struct Kept { std::string characters, glyphs; std::vector<bar::accents::Letter> letters; };
+    static std::vector<Kept> kept;
+    const GameFont game(rdram, characters, old_glyphs);
+    std::string glyphs;                                 // what they are made from
+    for (const char c : std::string("HxACEIOUaceiou")) {
+        const bar::accents::Glyph g = game.glyph((unsigned char)c);
+        glyphs += (char)g.width;
+        glyphs += (char)g.height;
+        for (const float cover : g.cover) glyphs += (char)(cover * 15.0f + 0.5f);
+    }
+    auto known = std::find_if(kept.begin(), kept.end(), [&](const Kept& k) { return k.characters == characters && k.glyphs == glyphs; });
+    if (known == kept.end()) {
+        kept.push_back({characters, glyphs, bar::accents::letters(game, shadows, bar_breathe)});
+        known = kept.end() - 1;
+    }
+    const std::vector<bar::accents::Letter>& letters = known->letters;
     if (letters.empty() || characters.size() + letters.size() > 0x7E) return;
 
     // Where each goes: shelves, left to right.
@@ -979,5 +1113,6 @@ void bar::portuguese::picture_loaded(uint8_t* rdram, uint32_t picture) {
 
 extern "C" uint32_t bar_font_text(uint8_t*, uint32_t text, uint32_t) { return text; }
 extern "C" void bar_font_loaded(uint8_t*, recomp_context*) {}
+extern "C" void bar_language_frame(uint8_t*) {}
 
 #endif

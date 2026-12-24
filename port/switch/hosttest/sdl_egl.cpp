@@ -144,13 +144,22 @@ namespace {
 
     void drain_locked() {
         const double now = seconds_since_start();
-        if (!g_audio_paused && g_audio_open) {
-            g_audio_queued -= (now - g_audio_last_drain) * g_audio_freq * 4.0;
+        // As SDL does on the console: want.samples frames of the game's own rate at a time (its Switch driver opens the
+        // device at the rate asked for, read from libSDL2.a), and silence for what the queue does not have.
+        const double kPull = 1024.0 / (g_audio_freq > 0 ? g_audio_freq : 48000);
+        static const bool say = std::getenv("BAR_DBG_AUDIO") != nullptr;
+        if (g_audio_paused || !g_audio_open) {
+            g_audio_last_drain = now;
+            return;
+        }
+        while (now - g_audio_last_drain >= kPull) {
+            g_audio_last_drain += kPull;
+            g_audio_queued -= kPull * g_audio_freq * 4.0;
             if (g_audio_queued < 0.0) {
+                if (say) std::fprintf(stderr, "[gap] %.3f s, %.1f ms of silence\n", g_audio_last_drain, -g_audio_queued / (g_audio_freq * 4.0) * 1000.0);
                 g_audio_queued = 0.0;
             }
         }
-        g_audio_last_drain = now;
     }
 }
 
@@ -400,6 +409,17 @@ void SDL_PauseAudioDevice(SDL_AudioDeviceID, int pause_on) {
 int SDL_QueueAudio(SDL_AudioDeviceID, const void* data, Uint32 len) {
     std::lock_guard<std::mutex> lock(g_audio_mutex);
     drain_locked();
+    // BAR_DBG_AUDIO=<ms>: every chunk that came when less than this was left; 0 left is a gap in the sound.
+    static const double low = std::getenv("BAR_DBG_AUDIO") != nullptr ? std::atof(std::getenv("BAR_DBG_AUDIO")) : 0.0;
+    static double last_chunk = 0.0;
+    const double left_ms = g_audio_queued / (g_audio_freq * 4.0) * 1000.0, at = seconds_since_start();
+    if (low > 0.0 && left_ms < low) {
+        timespec real{};
+        clock_gettime(CLOCK_MONOTONIC, &real);
+        std::fprintf(stderr, "[queue] %ld.%03ld %.1f ms left, %.1f ms after the last chunk, %u frames\n", (long)real.tv_sec, real.tv_nsec / 1000000,
+                     left_ms, (at - last_chunk) * 1000.0, len / 4);
+    }
+    last_chunk = at;
     g_audio_queued += len;
     const int16_t* samples = static_cast<const int16_t*>(data);
     for (Uint32 i = 0; i < len / 2; i++) {

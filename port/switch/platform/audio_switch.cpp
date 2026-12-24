@@ -4,6 +4,8 @@
 // the rate the game chose, straight out of RDRAM. The samples are already in host order, but RDRAM's
 // word swizzle delivers each pair as [R, L], so the channels are swapped (BAR_AUDIO_XFORM 2, the PC
 // default). SDL converts from the game's rate to the console's 48 kHz itself.
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <vector>
 
@@ -18,6 +20,26 @@ namespace {
     // While the console's audio is suspended (HOME menu, sleep) the game keeps producing; past this
     // much queued audio new chunks are dropped instead of building up latency.
     constexpr uint32_t kMaxQueuedMs = 250;
+
+    // A chunk that finds the queue empty came too late: the sound had a gap. bar.log says so, at most every five seconds.
+    void watch(uint32_t queued_bytes) {
+        using Clock = std::chrono::steady_clock;
+        static Clock::time_point last{}, said{};
+        static int late = 0;
+        static double longest = 0.0;
+        const Clock::time_point now = Clock::now();
+        if (queued_bytes == 0 && last != Clock::time_point{}) {
+            late++;
+            longest = std::max(longest, std::chrono::duration<double, std::milli>(now - last).count());
+        }
+        last = now;
+        if (late > 0 && now - said >= std::chrono::seconds(5)) {
+            std::printf("[bar-nx] audio: the queue ran empty %d times, longest wait for a chunk %.0f ms\n", late, longest);
+            said = now;
+            late = 0;
+            longest = 0.0;
+        }
+    }
 }
 
 bool bar::nx::audio_init() {
@@ -58,7 +80,9 @@ void bar::nx::audio_queue_samples(int16_t* samples, size_t sample_count) {
         return;
     }
     const uint32_t max_queued_bytes = g_device_freq * kBytesPerFrame * kMaxQueuedMs / 1000;
-    if (SDL_GetQueuedAudioSize(g_device) > max_queued_bytes) {
+    const uint32_t queued_bytes = SDL_GetQueuedAudioSize(g_device);
+    watch(queued_bytes);
+    if (queued_bytes > max_queued_bytes) {
         return;
     }
     static std::vector<int16_t> out;

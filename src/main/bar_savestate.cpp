@@ -299,8 +299,10 @@ void bar::state::finish() {
 
 // The top of the game's main loop, between two of its frames (rule V).
 extern "C" void bar_text_frame(uint8_t* rdram);     // bar_text.cpp
+extern "C" void bar_language_frame(uint8_t* rdram); // bar_portuguese.cpp
 extern "C" void bar_main_loop(uint8_t* rdram, recomp_context* ctx) {
     bar_text_frame(rdram);
+    bar_language_frame(rdram);
     if (g_request.load(std::memory_order_relaxed) == Request::None) {
         return;
     }

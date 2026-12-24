@@ -27,11 +27,12 @@ namespace {
     bar::nx::Settings g_settings;
     // What can change while the game runs, as it is now, and whether the file still has the value before (the game's
     // thread or the port's menu sets them, the main thread saves).
-    std::atomic<int> g_video[bar::nx::kVideoModes][6];      // in the order of kVideoKeys
+    std::atomic<int> g_video[bar::nx::kVideoModes][8];      // in the order of kVideoKeys
     std::atomic<int> g_mode{bar::nx::kHandheldMode};
     std::atomic<int> g_rumble[4]{{100}, {100}, {100}, {100}};
     std::atomic<int> g_rumble_on[4]{{100}, {100}, {100}, {100}};     // the last one above 0, for X in the game
     std::atomic<bool> g_auto_clock{true}, g_portuguese{false};
+    std::atomic<int> g_game_language{0};
     std::atomic<unsigned> g_video_changes{0};
     std::atomic<bool> g_unsaved{false};
 
@@ -66,11 +67,13 @@ namespace {
         {"rumble_4", &bar::nx::Settings::rumble_4, 0, 100, "The same for player 4"},
         {"portuguese", &bar::nx::Settings::portuguese, 0, 1,
          "1 = Portuguese (Brazil) instead of English; also in Options, Language"},
+        {"game_language", &bar::nx::Settings::game_language, 0, 2,
+         "Written by the game, for the tips at the start: its own language, 0 = English, 1 = German, 2 = French"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
          "How far away trees, fences and hills appear, in percent: 100 = as on the N64; more costs speed"},
     };
 
-    enum { kResolution, kFrameRate, kWidescreen, kAntialias, kHdTextures, kShader, kVideoKeyCount };
+    enum { kResolution, kFrameRate, kWidescreen, kAntialias, kHdTextures, kShader, kBrightness, kContrast, kVideoKeyCount };
     struct VideoKey {
         const char* name;
         int bar::nx::VideoSettings::* field;
@@ -84,12 +87,17 @@ namespace {
         {"frame_rate", &bar::nx::VideoSettings::frame_rate, 30, 60, "The most frames a second in races and battles: 30, 45 or 60"},
         {"widescreen", &bar::nx::VideoSettings::widescreen, 0, 1,
          "1 = races, battles, intro and demo in 16:9 (the menus stay as above), 0 = everything in the original 4:3"},
-        {"antialias", &bar::nx::VideoSettings::antialias, 0, 1, "1 = smooth the edges of the 3D picture, 0 = leave them as drawn"},
+        {"antialias", &bar::nx::VideoSettings::antialias, 0, bar::nx::kAntialiasLevels - 1,
+         "Smooth edges of the 3D picture: 0 = off, 1 = Low, 2 = Medium, 3 = High"},
         {"hd_textures", &bar::nx::VideoSettings::hd_textures, 0, 1, "1 = use the HD textures in hd_textures.bin when it is there"},
         {"shader", &bar::nx::VideoSettings::shader, 0, bar::nx::kScreenFilters - 1,
          "Beta, it can cause glitches and slowdowns: 0 = off, 1 = PVM Monitor, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
          " 5 = HD Vivid"},
+        {"brightness", &bar::nx::VideoSettings::brightness, 0, bar::nx::kPictureMost,
+         "Of the game's picture alone, whatever the console's own screen brightness is: 0 to 10, 5 = as the game draws it"},
+        {"contrast", &bar::nx::VideoSettings::contrast, 0, bar::nx::kPictureMost, "The same for the contrast"},
     };
+    static_assert(std::size(g_video[0]) == kVideoKeyCount);
     const char* const kModeNames[bar::nx::kVideoModes] = {"handheld", "docked"};
 
     std::atomic<int>& video(int key) { return g_video[g_mode.load(std::memory_order_relaxed)][key]; }
@@ -134,7 +142,8 @@ namespace {
     // files that still have the 40. Version 4 (0.5.9): rumble and vibration became one strength a player.
     // Version 5 (1.1.1): the shaders are back; a choice from before 1.0, not seen since, is not brought back.
     // Version 6 (1.1.4): the picture's keys are there twice, with defaults of their own; the single ones of before are not read.
-    constexpr int kSettingsVersion = 6;
+    // Version 7 (1.1.5): handheld.resolution 3 -> 2; antialias has levels, and the 1 of before is Medium, 2.
+    constexpr int kSettingsVersion = 7;
 
     void write_file() {
         std::ofstream out(bar::nx::data_dir() / "settings.ini", std::ios::trunc);
@@ -187,7 +196,11 @@ void bar::nx::load_language() {
     std::ifstream in(data_dir() / "settings.ini");
     for (std::string line; std::getline(in, line);) {
         const size_t eq = line.find('=');
-        if (eq != std::string::npos && trim(line.substr(0, eq)) == "portuguese") g_portuguese.store(std::atoi(line.c_str() + eq + 1) != 0);
+        if (eq == std::string::npos) continue;
+        const std::string name = trim(line.substr(0, eq));
+        const int value = std::atoi(line.c_str() + eq + 1);
+        if (name == "portuguese") g_portuguese.store(value != 0);
+        if (name == "game_language") g_game_language.store(std::clamp(value, 0, 2));
     }
 }
 
@@ -235,7 +248,12 @@ void bar::nx::load_settings() {
                 if (name.compare(0, dot, kModeNames[mode]) != 0) continue;
                 for (const VideoKey& key : kVideoKeys) {
                     if (name.compare(dot + 1, std::string::npos, key.name) == 0) {
-                        g_settings.video[mode].*key.field = std::clamp(std::atoi(value.c_str()), key.min, key.max);
+                        int v = std::atoi(value.c_str());
+                        if (fileVersion < 7) {
+                            if (mode == kHandheldMode && key.field == &VideoSettings::resolution) continue;
+                            if (key.field == &VideoSettings::antialias) v = v != 0 ? 2 : 0;
+                        }
+                        g_settings.video[mode].*key.field = std::clamp(v, key.min, key.max);
                     }
                 }
             }
@@ -274,6 +292,7 @@ void bar::nx::load_settings() {
     }
     g_auto_clock.store(g_settings.auto_clock != 0, std::memory_order_relaxed);
     g_portuguese.store(g_settings.portuguese != 0, std::memory_order_relaxed);
+    g_game_language.store(g_settings.game_language, std::memory_order_relaxed);
     write_file();
     std::printf("[bar-nx] settings: hud_edges=%d stretch=%d cpu_boost=%d auto_clock=%d bilinear=%d swap_ab=%d rumble=%d/%d/%d/%d"
                 " draw_distance=%d (file version %d)\n",
@@ -307,8 +326,11 @@ void bar::nx::video_mode_poll() {
     g_video_changes.fetch_add(1, std::memory_order_relaxed);
 }
 
-bool bar::nx::antialias_now() { return video_now(kAntialias) != 0; }
-void bar::nx::set_antialias(bool on) { set_video(kAntialias, on ? 1 : 0); }
+int bar::nx::antialias_now() { return video_now(kAntialias); }
+void bar::nx::set_antialias(int level) { set_video(kAntialias, std::clamp(level, 0, kAntialiasLevels - 1)); }
+
+int bar::nx::brightness_now() { return video_now(kBrightness); }
+int bar::nx::contrast_now() { return video_now(kContrast); }
 
 bool bar::nx::hd_textures_now() { return video_now(kHdTextures) != 0; }
 void bar::nx::set_hd_textures(bool on) { set_video(kHdTextures, on ? 1 : 0); }
@@ -324,6 +346,11 @@ void bar::nx::set_frame_rate(int frames) { set_video(kFrameRate, near_rate(frame
 
 bool bar::nx::portuguese_now() {
     return g_portuguese.load(std::memory_order_relaxed);
+}
+
+int bar::nx::language_now() {       // Portuguese stands on the game's English
+    const int game = g_game_language.load(std::memory_order_relaxed);
+    return game != 0 ? game : portuguese_now() ? 3 : 0;
 }
 
 bool bar::nx::auto_clock_now() {
@@ -354,6 +381,7 @@ void bar::nx::settings_poll() {
         }
         g_settings.auto_clock = auto_clock_now() ? 1 : 0;
         g_settings.portuguese = portuguese_now() ? 1 : 0;
+        g_settings.game_language = g_game_language.load(std::memory_order_relaxed);
         write_file();
         std::printf("[bar-nx] settings: rumble=%d/%d/%d/%d auto_clock=%d saved\n", g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3,
                     g_settings.rumble_4, g_settings.auto_clock);
@@ -382,7 +410,7 @@ extern "C" int bar_nx_old_wheel(int inverted) {
 extern "C" int bar_nx_option(int option) {
     switch (option) {
         case 0: return bar::nx::widescreen_now() ? 1 : 0;
-        case 1: return bar::nx::antialias_now() ? 1 : 0;
+        case 1: return bar::nx::antialias_now();
         case 2: return bar::nx::hd_textures_now() ? 1 : 0;
         case 4: return bar::nx::screen_filter_now();
         case 5: return bar::nx::auto_clock_now() ? 1 : 0;
@@ -390,6 +418,8 @@ extern "C" int bar_nx_option(int option) {
         case 7: return bar::nx::portuguese_now() ? 1 : 0;
         case 8: return bar::nx::frame_rate_now();
         case 9: return bar::nx::video_mode() == bar::nx::kDockedMode ? 1 : 0;
+        case 10: return bar::nx::brightness_now();
+        case 11: return bar::nx::contrast_now();
         default: {
             static const bool there = [] {
                 std::error_code error;
@@ -402,15 +432,20 @@ extern "C" int bar_nx_option(int option) {
 
 extern "C" void bar_nx_set_option(int option, int value) {
     if (option == 0) bar::nx::set_widescreen(value != 0);
-    if (option == 1) bar::nx::set_antialias(value != 0);
+    if (option == 1) bar::nx::set_antialias(value);
     if (option == 2) bar::nx::set_hd_textures(value != 0);
     if (option == 4) bar::nx::set_screen_filter(value);
     if (option == 5) bar::nx::set_auto_clock(value != 0);
     if (option == 8) bar::nx::set_frame_rate(value);
+    if (option == 10 || option == 11) {     // costs the same at every value, so not video_changed()
+        video(option == 10 ? kBrightness : kContrast).store(std::clamp(value, 0, bar::nx::kPictureMost), std::memory_order_relaxed);
+        g_unsaved.store(true);
+    }
     if (option == 7) {
         g_portuguese.store(value != 0, std::memory_order_relaxed);
         g_unsaved.store(true);
     }
+    if (option == 12 && g_game_language.exchange(std::clamp(value, 0, 2), std::memory_order_relaxed) != value) g_unsaved.store(true);
 }
 
 // X on the game's controller screen (src/main/bar_controller.cpp), on the game's thread.

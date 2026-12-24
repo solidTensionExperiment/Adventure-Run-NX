@@ -43,7 +43,14 @@ void ultramodern::queue_audio_buffer(RDRAM_ARG PTR(int16_t) audio_data_, uint32_
 // func_uvcmidi_rom_00400940, and cooperative preemption in src/main/bar_preempt.cpp + fix-recompiled.sh rule
 // F, both of which remove the GAME-thread stalls). Override live with env BAR_AUDIO_BUFFER (e.g. =1.8) to
 // trade latency vs crackle to taste — see bar_buffer_offset_frames().
+#if defined(__SWITCH__)
+// A VI here is half of one: the size of a sample below is that of one channel, so 2.5 kept 1.25 VIs (21 ms). SDL's Switch driver
+// opens at the game's own 22050 Hz and takes 1024 frames, 46 ms, at a time. 5.0 is the 42 ms meant above
+// (port/switch/PORT-NOTES.md, "The sound when a menu changes").
+float buffer_offset_frames = 5.0f;
+#else
 float buffer_offset_frames = 2.5f;
+#endif
 
 // Effective offset: BAR_AUDIO_BUFFER env override (cached once) if set & sane, else buffer_offset_frames.
 static float bar_buffer_offset_frames() {

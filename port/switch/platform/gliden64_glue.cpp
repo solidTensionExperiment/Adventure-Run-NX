@@ -33,7 +33,7 @@ void show_gliden64_again();
 void use_hd_textures(bool on, const std::string& path);
 int sample_picture_lit_percent();
 uint32_t gliden64_dl_position(uint32_t* stack);
-void begin_gliden64_scene(bool cracks, bool antialias);
+void begin_gliden64_scene(bool cracks, int antialias);
 void end_gliden64_scene();
 void loading_done();
 void gl_batch_end_list();
@@ -173,7 +173,8 @@ uint32_t bar::nx::gliden64_dl_position(uint32_t* stack) {
 enum BarDraw { BAR_DRAW_SCENE, BAR_DRAW_FLAT, BAR_DRAW_FILL, BAR_DRAW_RECT, BAR_DRAW_DEPTH_RECT };
 
 namespace {
-    bool g_cracks = false, g_antialias = false;
+    bool g_cracks = false;
+    int g_antialias = 0;
     struct Scene {
         bool pending = false;       // drawn, and the passes have not run over it
         bool over_2d = false;       // 2D drawn before it, other than fills
@@ -255,8 +256,8 @@ namespace {
         if (g_cracks) {
             bar::nx::fill_cracks(*buffer, r);
         }
-        if (g_antialias) {
-            bar::nx::anti_alias(*buffer, r, g_scene.over_2d);
+        if (g_antialias > 0) {
+            bar::nx::anti_alias(*buffer, r, g_scene.over_2d, g_antialias);
         }
         dump_scene(*buffer);
     }
@@ -308,7 +309,7 @@ void barBeforeDraw(int kind) {
     }
 }
 
-void bar::nx::begin_gliden64_scene(bool cracks, bool antialias) {
+void bar::nx::begin_gliden64_scene(bool cracks, int antialias) {
     g_cracks = cracks;
     g_antialias = antialias;
     g_scene = {};

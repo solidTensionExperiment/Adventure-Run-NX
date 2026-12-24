@@ -163,7 +163,8 @@ namespace {
         kwGyro, kwGyroSettings, kwSensitivity, kwDeadZone, kwResponse, kwLinear, kwPrecise, kwDirection, kwNormal, kwInverted,
         kwLeftStick, kwSetCentre, kwRestore,
         kwHelpGyro, kwHelpSensitivity, kwHelpDeadZone, kwHelpResponse, kwHelpDirection, kwHelpStick, kwHelpCentre, kwHelpRestore,
-        kwCentreSet, kwRestored, kwNoSensor, kWords
+        kwCentreSet, kwRestored, kwNoSensor,
+        kwBrightness, kwContrast, kwAaLow, kwAaMedium, kwAaHigh, kWords
     };
     const char* const kWord[kWords][3] = {
         {"Load State", "Stand laden", "Charger"},
@@ -254,6 +255,12 @@ namespace {
         {"Center set", "Mitte gesetzt", "Centre r)gl)"},
         {"Defaults restored", "Zur$ckgesetzt", "R)glages r)tablis"},
         {"No motion sensor found", "Kein Bewegungssensor", "Aucun capteur d)tect)"},
+        {"Brightness", "Helligkeit", "Luminosit)"},
+        {"Contrast", "Kontrast", "Contraste"},
+        // How strong the anti-aliasing is. The space at the end: Portuguese has other words here than for the resolution.
+        {"Low ", "Niedrig", "Faible"},
+        {"Medium ", "Mittel", "Moyen"},
+        {"High ", "Hoch", "Fort"},
     };
     uint32_t g_word[kWords][3];
     uint32_t g_text = 0;        // where a string made on the spot goes
@@ -365,9 +372,12 @@ namespace {
     }
 
     enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3, kShader = 4, kAutoClock = 5, kClockTaken = 6, kPortuguese = 7,
-                  kFrameRate = 8, kDocked = 9 };    // bar_nx_option
-    enum { kResolutionRow, kFrameRateRow, kScreenRow, kAntialiasRow, kHdRow, kShaderRow, kClockRow, kMoreRows };
-    constexpr Word kMoreNames[kMoreRows] = {kwResolution, kwFrameRate, kwScreen, kwAntialias, kwHd, kwShaders, kwAutoClock};
+                  kFrameRate = 8, kDocked = 9, kBrightness = 10, kContrast = 11, kGameLanguage = 12 };    // bar_nx_option
+    enum { kResolutionRow, kFrameRateRow, kScreenRow, kAntialiasRow, kHdRow, kBrightnessRow, kContrastRow, kShaderRow, kClockRow, kMoreRows };
+    constexpr Word kMoreNames[kMoreRows] = {kwResolution, kwFrameRate, kwScreen, kwAntialias, kwHd, kwBrightness, kwContrast,
+                                           kwShaders, kwAutoClock};
+    static_assert(kMoreRows <= 10);         // kMoreItems
+    constexpr int kAaLevels = 4, kPictureLevels = 10;       // off and three; brightness and contrast 0 to 10, 5 = as drawn
     constexpr int kShaders = kwVivid - kwNoShader + 1;
 
     Word more_value(int row) {
@@ -378,7 +388,7 @@ namespace {
             }
             case kFrameRateRow: return bar_nx_option(kFrameRate) <= 30 ? kwFps30 : bar_nx_option(kFrameRate) < 60 ? kwFps45 : kwFps60;
             case kScreenRow: return bar_nx_option(kScreen) ? kwWide : kwNarrow;
-            case kAntialiasRow: return bar_nx_option(kAntialias) ? kwOn : kwOff;
+            case kAntialiasRow: return bar_nx_option(kAntialias) ? (Word)(kwAaLow + bar_nx_option(kAntialias) - 1) : kwOff;
             case kShaderRow: {
                 const int shader = bar_nx_option(kShader);
                 return shader == 1 ? kwMonitor : (Word)(kwNoShader + shader);       // kwScanlines until 1.1.2
@@ -397,7 +407,9 @@ namespace {
             case kResolutionRow: bar_nx_set_resolution((more_value(kResolutionRow) - kwLow + step + 4) % 4 + 1); break;
             case kFrameRateRow: bar_nx_set_option(kFrameRate, 30 + (more_value(kFrameRateRow) - kwFps30 + step + 3) % 3 * 15); break;
             case kScreenRow: bar_nx_set_option(kScreen, !bar_nx_option(kScreen)); break;
-            case kAntialiasRow: bar_nx_set_option(kAntialias, !bar_nx_option(kAntialias)); break;
+            case kAntialiasRow: bar_nx_set_option(kAntialias, (bar_nx_option(kAntialias) + step + kAaLevels) % kAaLevels); break;
+            case kBrightnessRow: bar_nx_set_option(kBrightness, std::clamp(bar_nx_option(kBrightness) + step, 0, kPictureLevels)); break;
+            case kContrastRow: bar_nx_set_option(kContrast, std::clamp(bar_nx_option(kContrast) + step, 0, kPictureLevels)); break;
             case kHdRow: bar_nx_set_option(kHd, !bar_nx_option(kHd)); break;
             case kShaderRow: bar_nx_set_option(kShader, (bar_nx_option(kShader) + step + kShaders) % kShaders); break;
             case kClockRow: bar_nx_set_option(kAutoClock, !bar_nx_option(kAutoClock)); break;
@@ -406,7 +418,7 @@ namespace {
 
     // Above the rows the mode of the console that they are for, the values beside the names, and below them what to know about
     // the shaders while one is on.
-    void more_draw(const Page& page, uint32_t node, int note_x) {
+    void more_draw(const Page& page, uint32_t node, int note_x, bool paused) {
         uint8_t* const rdram = page.rdram;
         const int lang = language(rdram), selected = selected_in(rdram, node);
         const gpr pos = at((uint32_t)MEM_W(kPos, at(node)));
@@ -420,13 +432,23 @@ namespace {
             const int width = page.width((uint32_t)MEM_W(i * kItemSize + kText + lang * 4, at(kMoreItems)));
             if (width > column) column = width;
         }
+        // Brightness and contrast as the game shows its volumes.
+        page.exported(kGfxState, 0x50);
+        page.exported(kGfxState, 0xC, 0x800000);
+        page.exported(kGfxState, 0x10, 0xBE7C0000u);
+        for (const int i : {kBrightnessRow, kContrastRow}) {
+            page.call(paused ? func_pause_004026C4 : func_selection_004116E0, bar_nx_option(i == kBrightnessRow ? kBrightness : kContrast),
+                      kPictureLevels, MEM_H(0, pos) + column + 10, MEM_H(2, pos) - i * row - 1);
+        }
+        page.exported(kGfxState, 0x54);
         for (int i = 0; i < kMoreRows; i++) {
+            if (i == kBrightnessRow || i == kContrastRow) continue;
             const bool there = MEM_H(i * kItemSize + kEnabled, at(kMoreItems)) == 1;
             page.text(MEM_H(0, pos) + column + 10, MEM_H(2, pos) - i * row, 1, !there ? kGrey : i == selected ? kChosen : kNormal,
                       g_word[more_value(i)][lang]);
         }
         if (bar_nx_option(kShader) == 0) return;
-        const int note_y = MEM_H(2, pos) - kMoreRows * row - 4;
+        const int note_y = MEM_H(2, pos) - kMoreRows * row;
         page.centred(note_x, note_y, 1, kHeading, g_word[kwNote1][lang]);
         page.centred(note_x, note_y - row + 1, 1, kHeading, g_word[kwNote2][lang]);
     }
@@ -884,7 +906,8 @@ namespace {
                   enter = kPlace[knSelEnter].index, exit = kPlace[knSelExit].index;
         put_more_items(rdram, action);
         put_gyro_items(rdram, action);
-        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 58, 166, kPlainUpdate, draw, enter, exit});
+        put_page(rdram, {kMenuMore, kMoreItems, sel(kOptionsNode), kMoreRows, 1, 50, 168, kPlainUpdate, draw, enter, exit});
+        MEM_W(kSpacing, at(kMenuMore)) = 2;     // nine rows, and the two lines about the shaders below them
         put_page(rdram, {kMenuLoad, kMoreItems, sel(kMainNode), 0, 1, 0, 0, update, draw, enter, exit});
         put_page(rdram, {kMenuGyro, kGyroItems, sel(kControllerNode), kGyroRows, 1, 70, 170, update, draw, enter, exit});
         MEM_W(kSpacing, at(kMenuGyro)) = 3;     // the slide is not as high as the pause's box
@@ -954,7 +977,8 @@ namespace {
             copy_item(rdram, kSureRows, i, sure, i);
             MEM_H(i * kItemSize + kAction, at(kSureRows)) = (int16_t)action;
         }
-        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 150, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseMore, kMoreItems, options, kMoreRows, 1, 46, 154, kStandard, draw, kNothing, kNothing});
+        MEM_W(kSpacing, at(kPauseMore)) = 2;
         put_page(rdram, {kPauseControls, kControlsItems, options, kControlsRows, 1, 70, 150, kStandard, draw, kNothing, kNothing});
         put_page(rdram, {kPauseGyro, kGyroItems, kPauseControls, kGyroRows, 1, 70, 154, kStandard, draw, kNothing, kNothing});
         put_page(rdram, {kPauseRumble, kRumbleRows, options, 4, 1, 80, 140, kStandard, draw, kNothing, kNothing});
@@ -1090,7 +1114,7 @@ namespace {
         page.exported(kGfxState, 0x10, 0xBE7C0000u);
         page.exported(0x80025C14, 0x10, (int32_t)MEM_H(0, at(sel(kBackground))));       // uvsprt: draws one
         page.exported(kGfxState, 0x54);
-        if (node == kMenuMore) more_draw(page, node, 160);
+        if (node == kMenuMore) more_draw(page, node, 160, false);
         else if (node == kMenuGyro) gyro_draw(page, node, false);
         else draw_slots(page, 56, 193);
         page.exported(kFont, 0x28);
@@ -1480,7 +1504,8 @@ namespace {
         constexpr int kTitleY = 198;
         if (node == kPauseMore) {
             draw_backdrop(page, g_word[kwMoreOptions][lang], kTitleY - 14);
-            more_draw(page, node, 160);
+            more_draw(page, node, 160, true);
+            page.exported(kFont, 0x28);     // the names are still to come, and the font keeps 49 texts
         } else if (node == kPauseControls) {
             set_controls_rows(rdram);
             draw_backdrop(page, g_word[kwControls][lang], kTitleY - 20);
@@ -1575,6 +1600,8 @@ namespace {
 extern "C" void bar_menus_menu_loaded(uint8_t* rdram) {
     g_ready = false;
     install_menu(rdram);
+    // The game starts in English whatever was chosen the last time: the tips go by what it has now.
+    bar_nx_set_option(kGameLanguage, language(rdram));
 }
 extern "C" void bar_menus_pause_loaded(uint8_t* rdram) {
     g_ready = g_battle_bars = false;

@@ -8,6 +8,8 @@
 //     FRMT  u32 format, u32 size (1 = 8 bits: 4 of intensity, 4 of alpha)
 //     IMAG  one image for each number in BITM
 // Accented letters have codes of their own; Portuguese's are made here, as in the game's fonts (src/main/bar_portuguese.cpp).
+// German's and French's are the font's, under their Latin-1 codes too. It has no parentheses: their codes are e grave and
+// e acute. They are drawn here.
 //
 // A capital is 19 pixels high in the ROM. It is enlarged with a cubic filter and the edge is made
 // sharp again at the size of the screen, so it keeps its round shape without steps.
@@ -240,7 +242,59 @@ bool bar::nx::GameFont::load(uint32_t offset) {
         for (const float a : letter.glyph.cover) glyph.alpha.push_back((uint8_t)(std::clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f));
         glyphs_.push_back(std::move(glyph));
     }
+    if (offset == kMenuFont) add_german_and_french(first, last);
     return true;
+}
+
+// `top` and `bottom` are a capital's first and last row.
+void bar::nx::GameFont::add_german_and_french(int top, int bottom) {
+    constexpr struct { char from; unsigned char to; } kOwn[] = {{'(', 0xE8}, {'@', 0xE4}, {'$', 0xFC}, {']', 0xDF}, {'^', 0xEE}};
+    for (const auto& own : kOwn) {
+        if (const Glyph* const from = find(own.from)) {
+            Glyph glyph = *from;
+            glyph.character = (char)own.to;
+            glyphs_.push_back(std::move(glyph));
+        }
+    }
+    // The font's o umlaut is an e grave, a mistake in the ROM: an o with the dots of the u.
+    const Glyph *const o = find('o'), *const u = find((char)0xFC), *const x = find('x');
+    if (o != nullptr && u != nullptr && x != nullptr) {
+        int small = 0;                                      // the first row of a small letter
+        const auto ink = [&](int row) { return std::any_of(x->alpha.begin() + row * x->width, x->alpha.begin() + (row + 1) * x->width, [](uint8_t a) { return a > 60; }); };
+        while (small < x->height - 1 && !ink(small)) small++;
+        Glyph glyph;
+        glyph.character = (char)0xF6;
+        glyph.width = std::max(o->width, u->width);
+        glyph.height = std::max(o->height, u->height);
+        glyph.alpha.assign((size_t)glyph.width * glyph.height, 0);
+        const auto put = [&](const Glyph& from, int first, int end) {
+            const int shift = (glyph.width - from.width) / 2;
+            for (int row = first; row < std::min(end, from.height); row++) {
+                for (int column = 0; column < from.width; column++) glyph.alpha[(size_t)row * glyph.width + shift + column] = from.alpha[(size_t)row * from.width + column];
+            }
+        };
+        put(*u, 0, small - 1);
+        put(*o, small - 1, o->height);
+        glyphs_.push_back(std::move(glyph));
+    }
+    // An arc as high as a capital and a little more, as thick as the letters.
+    const float half = (float)(bottom - top) * 0.5f + 1.5f, middle = (float)(top + bottom + 1) * 0.5f, bulge = half * 0.42f, pen = half * 0.32f;
+    const float radius = (half * half + bulge * bulge) / (2.0f * bulge);
+    for (const char character : {'(', ')'}) {
+        Glyph glyph;
+        glyph.character = character;
+        glyph.width = (int)std::ceil(bulge + pen) + 1;
+        glyph.height = bottom + 4;
+        for (int row = 0; row < glyph.height; row++) {
+            for (int column = 0; column < glyph.width; column++) {
+                const float across = (float)(character == '(' ? column : glyph.width - 1 - column) + 0.5f, down = (float)row + 0.5f - middle;
+                const float side = std::clamp(pen * 0.5f + 0.5f - std::abs(std::hypot(across - pen * 0.5f - 0.5f - radius, down) - radius), 0.0f, 1.0f);
+                glyph.alpha.push_back((uint8_t)(side * std::clamp(half + 0.5f - std::abs(down), 0.0f, 1.0f) * 255.0f + 0.5f));
+            }
+        }
+        glyphs_.erase(std::remove_if(glyphs_.begin(), glyphs_.end(), [&](const Glyph& g) { return g.character == character; }), glyphs_.end());
+        glyphs_.push_back(std::move(glyph));
+    }
 }
 
 const bar::nx::GameFont::Glyph* bar::nx::GameFont::find(char c) const {

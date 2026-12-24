@@ -189,7 +189,11 @@ namespace {
                 }
                 case kAntialias:
                     name = "Anti-Aliasing";
-                    value = antialias_now() ? in_language("On", "Ligado") : in_language("Off", "Desligado");
+                    {
+                        static const char* const kNames[kAntialiasLevels] = {"Off", "Low", "Medium", "High"};
+                        static const char* const kNomes[kAntialiasLevels] = {"Desligado", "Baixo", "M\xE9""dio", "Alto"};
+                        value = std::string("< ") + (portuguese_now() ? kNomes : kNames)[antialias_now()] + " >";
+                    }
                     break;
                 case kHdTextures:
                     name = in_language("HD Graphics Pack", "Gr\xE1""ficos HD");
@@ -314,7 +318,7 @@ namespace {
                 break;
             }
             case kAntialias:
-                set_antialias(!antialias_now());
+                set_antialias((antialias_now() + step + kAntialiasLevels) % kAntialiasLevels);
                 break;
             case kHdTextures:
                 if (g_have_hd) set_hd_textures(!hd_textures_now());

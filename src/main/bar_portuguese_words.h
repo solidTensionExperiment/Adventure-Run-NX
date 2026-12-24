@@ -428,6 +428,11 @@ static constexpr Words kPortWords[] = {
     {"Medium", "M\xE9""dia"},
     {"High", "Alta"},
     {"Very High", "Muito Alta"},
+    {"Brightness", "Brilho"},
+    {"Contrast", "Contraste"},
+    {"Low ", "Baixo"},          // the anti-aliasing's; with the space
+    {"Medium ", "M\xE9""dio"},
+    {"High ", "Alto"},
     {"Not Installed", "Ausente"},
     {"Auto Overclock", "Overclock Autom\xE1tico"},
     {"CRT TV", "TV de Tubo"},

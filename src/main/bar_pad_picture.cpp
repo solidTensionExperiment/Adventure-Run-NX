@@ -17,6 +17,8 @@
 
 #include "bar_pad_picture.h"
 
+extern "C" void bar_breathe();       // bar_preempt.cpp: lets the sound have its turn in long work
+
 namespace {
     using namespace bar::pad_picture;
 
@@ -119,6 +121,7 @@ void bar::pad_picture::draw(std::vector<uint16_t>& pixels, bool pale) {
         }
     }
     for (int pass = 0; pass < 60; pass++) {
+        bar_breathe();
         for (const int i : hole) {
             const Colour &l = img[i - 1], &r = img[i + 1], &u = img[i - kWidth], &d = img[i + kWidth];
             img[i] = {(l.r + r.r + u.r + d.r) * 0.25f, (l.g + r.g + u.g + d.g) * 0.25f, (l.b + r.b + u.b + d.b) * 0.25f};
@@ -128,6 +131,7 @@ void bar::pad_picture::draw(std::vector<uint16_t>& pixels, bool pale) {
     std::vector<uint8_t> touched(n, 0);
     for (const int i : hole) touched[i] = 1;
     for (int y = kImageTop; y < kImageTop + kImageHeight; y++) {
+        bar_breathe();
         for (int x = kImageLeft; x < kImageLeft + kImageWidth; x++) {
             const Layer l = controller(x, y);
             if (l.a == 0.0f) continue;
@@ -188,6 +192,7 @@ void bar::pad_picture::draw_battle(std::vector<uint16_t>& pixels, BattleParts* p
         img[i] = {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
     }
     for (int pass = 0; pass < 200; pass++) {
+        bar_breathe();
         for (const int i : hole) {
             const Colour &l = img[i - 1], &r = img[i + 1], &u = img[i - w], &d = img[i + w];
             img[i] = {(l.r + r.r + u.r + d.r) * 0.25f, (l.g + r.g + u.g + d.g) * 0.25f, (l.b + r.b + u.b + d.b) * 0.25f};
@@ -204,6 +209,7 @@ void bar::pad_picture::draw_battle(std::vector<uint16_t>& pixels, BattleParts* p
     // The controller at 4/5 of its size, each pixel the average of the ones under it.
     constexpr float kScale = 0.8f, kLeft = 111.0f, kTop = 85.0f;
     for (int y = 0; y < h; y++) {
+        bar_breathe();
         for (int x = 0; x < w; x++) {
             Colour sum{0, 0, 0};
             float alpha = 0.0f;
@@ -253,6 +259,7 @@ void bar::pad_picture::draw_battle(std::vector<uint16_t>& pixels, BattleParts* p
         {y_x, 81.0f, y_x, std::floor(at_y(kFaceY)) + 0.5f - 4.0f},                              // reverse, Y
         {174.0f, 138.0f, b_x - 1.0f, std::floor(at_y(kFaceY + kFaceStepY)) + 0.5f + 4.0f}};     // weapon, B
     for (int y = 0; y < h; y++) {
+        bar_breathe();
         for (int x = 0; x < w; x++) {
             Colour& p = img[y * w + x];
             const float cx = (float)x + 0.5f, cy = (float)y + 0.5f;

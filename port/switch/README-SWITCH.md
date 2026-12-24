@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*; 1.1.4 has three *Custom* profiles, steering by gyro with a page of its own for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*; 1.1.4 has three *Custom* profiles, steering by gyro with a page of its own for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes; 1.1.5 has *Brightness* and *Contrast* for the game's picture, three strengths of anti-aliasing, *Medium* as handheld mode's first resolution and more sound kept ready; 1.1.6 mends the gaps in the music when the menus change in Portuguese; 1.1.7 has new tips while it loads, in German and French too. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`), not everything also on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -69,11 +69,11 @@ In the menus A selects, B goes back, and the left stick or the D-pad moves.
 **The port's options are in the game's own menus:**
 
 * *Options > Video > More Options*, in the menus and in the pause menu: **Resolution** (*Low* 320x240, fastest; *Medium* 640x480; *High* 960x720; *Very High*
-  1280x960), **Frame Rate** (*30*, *45* or *60 FPS*, the most a race or battle draws), **Screen** (*16:9*, or *4:3*, the original game's picture everywhere), **Anti-Aliasing**, **HD Graphics Pack** (*Not Installed* without
+  1280x960), **Frame Rate** (*30*, *45* or *60 FPS*, the most a race or battle draws), **Screen** (*16:9*, or *4:3*, the original game's picture everywhere), **Anti-Aliasing** (*Off*, *Low*, *Medium* or *High*), **Brightness** and **Contrast** (of the game's picture alone, in handheld mode and in the dock; the middle is the picture as the game draws it, and the console's own screen brightness is something else), **HD Graphics Pack** (*Not Installed* without
   `hd_textures.bin`), **Shaders - Beta** (filters over the finished picture; they can cause glitches and slow the game down, and the page says so while one is on) and
   **Auto Overclock** (handheld mode only, so it is grey in the dock). Left and right change them, at once, and they are kept in `settings.ini`.
   All but Auto Overclock are kept **twice, for handheld mode and for the dock**. The page says which of the two it shows, and the port changes over by itself when the
-  console goes into the dock or comes out. At first handheld mode has *High* and the dock *Very High*; both have 60 FPS, 16:9, anti-aliasing and the HD
+  console goes into the dock or comes out. At first handheld mode has *Medium* and the dock *Very High*; both have 60 FPS, 16:9, *Medium* anti-aliasing and the HD
   textures on and the shaders off.
 * *Options > Language*, in the menus: English, German, French and **Portuguese (Brazil)**, which is the port's own. The voices and the words in the intro are English in every language.
 * *Load State*, in the main menu after *Records*, and *Load State* and *Save State* in the pause menu of races and of Beetle Battle.
@@ -158,7 +158,7 @@ Changes to the file apply at the next start.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `handheld.resolution`, `docked.resolution` | `3`, `4` | the same as *More Options > Resolution*: rendering resolution in multiples of the N64's 320x240: `3` = 960x720 (the 720p screen's height), `2` = 640x480, `1` = native (fastest), `4` = 1280x960 (*Very High*); `0` = the screen's resolution |
+| `handheld.resolution`, `docked.resolution` | `2`, `4` | the same as *More Options > Resolution*: rendering resolution in multiples of the N64's 320x240: `3` = 960x720 (the 720p screen's height), `2` = 640x480, `1` = native (fastest), `4` = 1280x960 (*Very High*); `0` = the screen's resolution |
 | `handheld.frame_rate`, `docked.frame_rate` | `60` | *More Options > Frame Rate*: `30`, `45` or `60` |
 | `handheld.widescreen`, `docked.widescreen` | `1` | everything that shows a track in 16:9 (the flight over it, the race, the result, the replay, the intro and the demo): the view is widened, nothing is stretched; the menus stay 4:3. `0` = everything in the original 4:3; *More Options > Screen* |
 | `hud_edges` | `1` | in 16:9 races, the HUD at the screen's side edges; `0` = the HUD in the middle 4:3 |
@@ -168,16 +168,20 @@ Changes to the file apply at the next start.
 | `bilinear` | `1` | `0` uses the N64's own 3-point filtering |
 | `swap_ab` | `0` | `1` swaps A and B |
 | `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the pause menu's options too |
-| `handheld.antialias`, `docked.antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; also *More Options > Anti-Aliasing* |
+| `handheld.antialias`, `docked.antialias` | `2` | smooths the edges of the 3D picture at every resolution: `0` = off, `1` = low, `2` = medium, `3` = high; also *More Options > Anti-Aliasing* |
+| `handheld.brightness`, `docked.brightness` | `5` | *More Options > Brightness*, `0` to `10`, `5` = as the game draws it |
+| `handheld.contrast`, `docked.contrast` | `5` | *More Options > Contrast*, the same |
 | `handheld.hd_textures`, `docked.hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); also *More Options > HD Graphics Pack* |
 | `handheld.shader`, `docked.shader` | `0` | *More Options > Shaders*, beta: `1` = PVM Monitor (Scanlines until 1.1.2), `2` = CRT TV, `3` = Curved CRT, `4` = Composite Video, `5` = HD Vivid |
 | `portuguese` | `0` | `1` = Portuguese (Brazil) in place of English; *Options > Language* |
+| `game_language` | `0` | written by the game: the last language chosen besides Portuguese, for the tips at the start: `0` = English, `1` = German, `2` = French |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: for each player and kind of controller, the profile, the buttons of the three Custom profiles and the gyro of each profile |
 | `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |
 
 `resolution_factor` from older builds is no longer read: the file is rewritten with `resolution=3`.
 A file written before 0.5.0 also has its `widescreen=0` (the old default) replaced by `1` once; the
 `settings_version` line at the top records that. In the same way `rumble` and `vibration` of 0.5.8 become the four `rumble_` keys.
+**1.1.5 starts handheld mode with *Medium* resolution once**, whatever 1.1.4 had there; its anti-aliasing, when on, becomes *Medium*, which is as strong as it was.
 **1.1.4 starts with its own video options once**: `resolution`, `widescreen`, `antialias`, `hd_textures` and `shader` of an older file are not taken over. A player
 who used the Wheel pattern gets Standard with the gyro on, as sensitive as `wheel_angle` was. If races run slowly, try Medium.
 

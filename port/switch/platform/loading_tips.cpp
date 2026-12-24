@@ -42,42 +42,76 @@ namespace {
     constexpr uint32_t kYellow = 0xFF1FC7FAu, kText = 0xFFF4F4F4u, kDim = 0xFF8C8C8Cu;
 
     // The font has no plus sign and no slash. At most two lines each at the size below.
-    struct Tip { const char *english, *portuguese; };
+    struct Tip { const char *english, *portuguese, *german, *french; };
     constexpr Tip kTips[] = {
-        {"The N64 drew 320 x 240 pixels. Here the resolution goes up to 1280 x 960: Options > Video > More Options.",
-         "O N64 desenhava 320 x 240 pixels. Aqui a resolu\xE7\xE3o vai at\xE9 1280 x 960: Op\xE7\xF5""es > V\xED""deo > Mais Op\xE7\xF5""es."},
+        {"The N64 drew 320 x 240 pixels. Here the resolution goes up to 1280 x 960 (very high): Options > Video > More Options.",
+         "O N64 desenhava 320 x 240 pixels. Aqui a resolu\xE7\xE3o vai at\xE9 1280 x 960 (muito alta): Op\xE7\xF5""es > V\xED""deo > Mais Op\xE7\xF5""es.",
+         "Das N64 zeigte 320 x 240 Pixel. Hier geht die Aufl\xF6sung bis 1280 x 960 (sehr hoch): Optionen > Video > Mehr Optionen.",
+         "La N64 affichait 320 x 240 pixels. Ici, la r\xE9solution monte jusqu'\xE0 1280 x 960 (tr\xE8s haute): Options > Vid\xE9o > Autres Options."},
         {"The original was made for 4:3 TVs. The port shows the races in 16:9, with more of the track at both sides and nothing stretched.",
-         "O original foi feito para TVs 4:3. O port mostra as corridas em 16:9, com mais pista dos dois lados e sem esticar a imagem."},
+         "O original foi feito para TVs 4:3. O port mostra as corridas em 16:9, com mais pista dos dois lados e sem esticar a imagem.",
+         "Das Original war f\xFCr 4:3-Fernseher gemacht. Der Port zeigt die Rennen in 16:9, mit mehr Strecke an beiden Seiten und ohne Verzerrung.",
+         "L'original \xE9tait fait pour les TV 4:3. Le port montre les courses en 16:9, avec plus de piste des deux c\xF4t\xE9s et sans \xE9tirer l'image."},
         {"New in the port: four save states. Save in the middle of a race, from the pause menu, and go on another day.",
-         "Novidade do port: quatro jogos salvos. Salve no meio da corrida, pelo menu de pausa, e continue outro dia."},
+         "Novidade do port: quatro jogos salvos. Salve no meio da corrida, pelo menu de pausa, e continue outro dia.",
+         "Neu im Port: vier Spielst\xE4nde. Speichere mitten im Rennen im Pausemen\xFC und spiele an einem anderen Tag weiter.",
+         "Nouveau dans le port: quatre sauvegardes. Sauvegardez en pleine course, dans le menu de pause, et continuez un autre jour."},
         {"The N64 had only one stick. Here the right stick looks around the car while you drive.",
-         "O N64 tinha s\xF3 um anal\xF3gico. Aqui o anal\xF3gico direito olha em volta do carro enquanto voc\xEA dirige."},
-        {"The port shows trees, signs and shortcuts from farther away: by default, 1.5 times the distance of the original.",
-         "O port mostra \xE1rvores, placas e atalhos de mais longe: por padr\xE3o, uma vez e meia a dist\xE2ncia do original."},
+         "O N64 tinha s\xF3 um anal\xF3gico. Aqui o anal\xF3gico direito olha em volta do carro enquanto voc\xEA dirige.",
+         "Das N64 hatte nur einen Stick. Hier siehst du dich beim Fahren mit dem rechten Stick rund um das Auto um.",
+         "La N64 n'avait qu'un stick. Ici, le stick droit permet de regarder autour de la voiture en conduisant."},
+        {"The port shows trees, signs and shortcuts from farther away!",
+         "O port mostra \xE1rvores, placas e atalhos de mais longe!",
+         "Der Port zeigt B\xE4ume, Schilder und Abk\xFCrzungen schon aus gr\xF6\xDF""erer Entfernung!",
+         "Le port montre les arbres, les panneaux et les raccourcis de plus loin!"},
         {"On the N64 you needed a Controller Pak to save. Here your progress goes to the SD card by itself.",
-         "No N64 era preciso ter um Controller Pak para salvar. Aqui seu progresso vai sozinho para o cart\xE3o SD."},
+         "No N64 era preciso ter um Controller Pak para salvar. Aqui seu progresso vai sozinho para o cart\xE3o SD.",
+         "Auf dem N64 brauchte man zum Speichern ein Controller Pak. Hier landet dein Fortschritt von selbst auf der SD-Karte.",
+         "Sur N64, il fallait un Controller Pak pour sauvegarder. Ici, votre progression va toute seule sur la carte SD."},
         {"No Rumble Pak needed: your controller vibrates in crashes, on rough ground and when the car lands on its wheels.",
-         "N\xE3o precisa de Rumble Pak: o controle vibra nas batidas, no ch\xE3o irregular e quando o carro cai sobre as rodas."},
-        {"Steer by tilting: press Y in Options > Controller. Each control profile keeps its own gyro settings.",
-         "Vire inclinando o controle: aperte Y em Op\xE7\xF5""es > Controle. Cada perfil guarda seu pr\xF3prio ajuste de gyro."},
+         "N\xE3o precisa de Rumble Pak: o controle vibra nas batidas, no ch\xE3o irregular e quando o carro cai sobre as rodas.",
+         "Kein Rumble Pak n\xF6tig: Der Controller vibriert bei Unf\xE4llen, auf unebenem Boden und wenn das Auto auf den R\xE4""dern landet.",
+         "Pas besoin de Rumble Pak: la manette vibre lors des chocs, sur les sols irr\xE9guliers et quand la voiture retombe sur ses roues."},
+        {"Feel the steering wheel in your hands: press Y in Options > Controller. Each control profile keeps its own gyro settings.",
+         "Tenha um volante nas m\xE3os: aperte Y em Op\xE7\xF5""es > Controle. Cada perfil guarda seu pr\xF3prio ajuste de gyro.",
+         "Nimm das Lenkrad in die Hand: Dr\xFC""cke Y unter Optionen > Controller. Jedes Profil beh\xE4lt seine eigenen Gyro-Einstellungen.",
+         "Prenez le volant en main: appuyez sur Y dans Options > Manette. Chaque profil garde ses propres r\xE9glages gyro."},
         {"There are two sets of video options: one for the dock and one for handheld mode. Each is kept, and changes by itself.",
-         "As op\xE7\xF5""es de v\xED""deo s\xE3o salvas duas vezes: uma para o dock e outra para o modo port\xE1til. A troca \xE9 autom\xE1tica."},
-        {"Choose 30, 45 or 60 frames per second in Options > Video > More Options. Fewer frames save battery.",
-         "Escolha 30, 45 ou 60 quadros por segundo em Op\xE7\xF5""es > V\xED""deo > Mais Op\xE7\xF5""es. Com menos quadros, a bateria dura mais."},
+         "As op\xE7\xF5""es de v\xED""deo s\xE3o salvas duas vezes: uma para o dock e outra para o modo port\xE1til. A troca \xE9 autom\xE1tica.",
+         "Es gibt die Video-Optionen zweimal: f\xFCr den TV-Modus und f\xFCr den Handheld-Modus. Der Wechsel geht von selbst.",
+         "Les options vid\xE9o existent en double: pour le mode TV et pour le mode portable. Le changement est automatique."},
+        {"Choose 30, 45 or 60 frames per second in Options > Video > More Options.",
+         "Escolha 30, 45 ou 60 quadros por segundo em Op\xE7\xF5""es > V\xED""deo > Mais Op\xE7\xF5""es.",
+         "W\xE4hle 30, 45 oder 60 Bilder pro Sekunde unter Optionen > Video > Mehr Optionen.",
+         "Choisissez 30, 45 ou 60 images par seconde dans Options > Vid\xE9o > Autres Options."},
         {"Three custom profiles for your buttons: Options > Controller. In a race, change them in the pause menu.",
-         "Tr\xEAs perfis personalizados para os seus bot\xF5""es: Op\xE7\xF5""es > Controle. Na corrida, troque no menu de pausa."},
+         "Tr\xEAs perfis personalizados para os seus bot\xF5""es: Op\xE7\xF5""es > Controle. Na corrida, troque no menu de pausa.",
+         "Drei eigene Profile f\xFCr deine Tasten: Optionen > Controller. Im Rennen wechselst du sie im Pausemen\xFC.",
+         "Trois profils personnalis\xE9s pour vos boutons: Options > Manette. En course, changez-en dans le menu de pause."},
         {"With the optional HD graphics pack the textures are four times as sharp as on the N64. Turn it on or off in More Options.",
-         "Com o pacote opcional de gr\xE1""ficos HD, as texturas t\xEAm quatro vezes a defini\xE7\xE3o do N64. Ligue ou desligue em Mais Op\xE7\xF5""es."},
+         "Com o pacote opcional de gr\xE1""ficos HD, as texturas t\xEAm quatro vezes a defini\xE7\xE3o do N64. Ligue ou desligue em Mais Op\xE7\xF5""es.",
+         "Mit dem optionalen HD-Grafikpaket sind die Texturen viermal so scharf wie auf dem N64. Ein- und ausschalten unter Mehr Optionen.",
+         "Avec le pack HD optionnel, les textures sont quatre fois plus fines que sur N64. Activez-le ou non dans Autres Options."},
         {"This version speaks Portuguese, which the original never did: Options > Language. The voices are still in English.",
-         "Esta vers\xE3o tem portugu\xEAs, que o original nunca teve: Op\xE7\xF5""es > Idioma. As vozes continuam em ingl\xEAs."},
+         "Esta vers\xE3o tem portugu\xEAs, que o original nunca teve: Op\xE7\xF5""es > Idioma. As vozes continuam em ingl\xEAs.",
+         "Diese Version kann Portugiesisch, was es im Original nie gab: Optionen > Sprache. Die Stimmen bleiben englisch.",
+         "Cette version parle portugais, ce que l'original n'a jamais fait: Options > Langue. Les voix restent en anglais."},
         {"Beetle Battle fills the 16:9 screen too, with two, three or four players.",
-         "A Batalha de Fuscas tamb\xE9m ocupa a tela 16:9, com dois, tr\xEAs ou quatro jogadores."},
-        {"Do you have the N64 controller for the Switch? It works here with the buttons of the original game.",
-         "Voc\xEA tem o controle de N64 do Switch? Ele funciona aqui com os bot\xF5""es do jogo original."},
-        {"Hold plus and minus for two seconds, anywhere in the game, to open the port's own menu.",
-         "Segure mais e menos por dois segundos, em qualquer parte do jogo, para abrir o menu do port."},
+         "A Batalha de Fuscas tamb\xE9m ocupa a tela 16:9, com dois, tr\xEAs ou quatro jogadores.",
+         "Auch der K\xE4""fer-Kampf f\xFCllt den 16:9-Bildschirm, mit zwei, drei oder vier Spielern.",
+         "Beetle Bang remplit aussi l'\xE9""cran 16:9, \xE0 deux, trois ou quatre joueurs."},
+        {"Do you have the official N64 controller for Switch Online? It works here with the original game's buttons.",
+         "Voc\xEA tem o controle oficial de N64 do Switch Online? Ele funciona aqui com os bot\xF5""es do jogo original.",
+         "Hast du den offiziellen N64-Controller f\xFCr Switch Online? Er funktioniert hier mit den Tasten des Originalspiels.",
+         "Vous avez la manette N64 officielle pour Switch Online? Elle fonctionne ici avec les boutons du jeu original."},
+        {"Automatic Overclock searches for the best possible battery usage, providing enough performance for the video options you choose.",
+         "A op\xE7\xE3o Overclock autom\xE1tico busca o melhor uso da bateria poss\xEDvel, garantindo recursos suficientes para as op\xE7\xF5""es de v\xED""deo que escolher.",
+         "Auto-Overclock sucht die bestm\xF6gliche Akkunutzung und gibt den gew\xE4hlten Video-Optionen genug Leistung.",
+         "Overclock auto cherche la meilleure autonomie possible, avec assez de puissance pour les options vid\xE9o choisies."},
         {"This is not an emulator: the code of the N64 game was translated and runs directly on your Switch.",
-         "Isto n\xE3o \xE9 um emulador: o c\xF3""digo do jogo de N64 foi traduzido e roda direto no seu Switch."},
+         "Isto n\xE3o \xE9 um emulador: o c\xF3""digo do jogo de N64 foi traduzido e roda direto no seu Switch.",
+         "Dies ist kein Emulator: Der Code des N64-Spiels wurde \xFC""bersetzt und l\xE4uft direkt auf deiner Switch.",
+         "Ceci n'est pas un \xE9mulateur: le code du jeu N64 a \xE9t\xE9 traduit et tourne directement sur votre Switch."},
     };
     constexpr int kTipCount = (int)(sizeof(kTips) / sizeof(kTips[0]));
 
@@ -176,7 +210,7 @@ const uint32_t* bar::nx::loading_picture(bool* changed) {
     std::copy(g_base.begin() + (size_t)kPanel * kWidth, g_base.end(), g_picture.begin() + (size_t)kPanel * kWidth);
 
     constexpr float kLeft = 72.0f, kSize = 18.0f;
-    font.draw(pixels, kWidth, kHeight, kWidth, kLeft, 566.0f, 21.0f, kYellow, in_language("Tips", "Dicas"));
+    font.draw(pixels, kWidth, kHeight, kWidth, kLeft, 566.0f, 21.0f, kYellow, in_language("Tips", "Dicas", "Tipps", "Conseils"));
     for (int i = 0; i < kTipCount; i++) {           // one mark for each tip, at the right
         const int size = 8, x0 = kWidth - (int)kLeft - (kTipCount - i) * 18 + 10, y0 = 573;
         for (int y = 0; y < size; y++) {
@@ -186,13 +220,15 @@ const uint32_t* bar::nx::loading_picture(bool* changed) {
         }
     }
     float y = 604.0f;
-    for (const std::string& line : wrap(font, in_language(kTips[tip].english, kTips[tip].portuguese), kSize, kWidth - 2.0f * kLeft)) {
+    const Tip& t = kTips[tip];
+    for (const std::string& line : wrap(font, in_language(t.english, t.portuguese, t.german, t.french), kSize, kWidth - 2.0f * kLeft)) {
         font.draw(pixels, kWidth, kHeight, kWidth, kLeft, y, kSize, kText, line);
         y += 32.0f;
     }
     arrow(pixels, 34, 626, -1);
     arrow(pixels, kWidth - 34, 626, 1);
-    const char* const word = label == 1 ? in_language("Press A to play", "Aperte A para jogar") : in_language("Loading", "Carregando");
+    const char* const word = label == 1 ? in_language("Press A to play", "Aperte A para jogar", "Zum Spielen A dr\xFC""cken", "Appuyez sur A pour jouer")
+                                        : in_language("Loading", "Carregando", "Laden", "Chargement");
     font.draw(pixels, kWidth, kHeight, kWidth, kLeft, 678.0f, 16.0f, kYellow, word);
     return pixels;
 }

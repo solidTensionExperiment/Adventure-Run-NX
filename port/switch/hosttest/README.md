@@ -75,6 +75,10 @@ the frames rather than trusting the seconds.
 | `BAR_DBG_DT=1` | prints simulated against real time once in a while |
 | `BAR_NO_GL_BATCH=1` | every OpenGL call goes straight to the driver (`platform/gl_batch.cpp`) |
 | `BAR_HOSTTEST_AUDIO_OUT` | file that receives the audio stream (stereo s16 at the game's rate) |
+| `BAR_DBG_AUDIO=<ms>` | each chunk of sound that arrives with less than this left in the queue, and each `[gap]`; the sink takes 1024 frames at the game's own rate at a time, 46 ms, as SDL does on the console |
+| `BAR_DBG_HOLD=<us>` | each stretch of the game's main thread, in its own CPU time, that long without a chance for the audio thread, with the two functions' offsets for `addr2line`, and the functions it came through (`[held]`) |
+| `BAR_HOSTTEST_SLOW=<n>[@<s>]` | the game's main thread as on a machine n times slower than this one, from second s on: about 6 for the console (an estimate) |
+| `BAR_AUDIO_BUFFER=<n>` | how much sound is kept ready, in half VIs (5 on the Switch, 2.5 until 1.1.4) |
 | `BAR_HOSTTEST_VSYNC_HZ` | makes each swap block until the next refresh of a display at this rate, as the console's vsynced swap does (try `59.94`); unset, swaps never block |
 | `BAR_HOSTTEST_GFX_DELAY_MS` | adds this many milliseconds to every graphics task, standing in for a slower GPU |
 | `BAR_FOLD_SCREEN_UPDATES=0` | read by ultramodern itself: queue one screen update per VI, the behaviour before 2026-12-19, for comparison |

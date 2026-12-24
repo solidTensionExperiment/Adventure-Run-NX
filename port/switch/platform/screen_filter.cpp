@@ -1,11 +1,14 @@
 // platform/screen_filter.cpp - "Shaders" in the port's menu: the finished picture as an old television shows it, or
-// clearer than it is (HD Vivid).
+// clearer than it is (HD Vivid); and Brightness and Contrast of More Options, which belong to the game alone, not to the
+// console's screen.
 //
 // GLideN64 draws the finished picture into a texture instead of the window, and one draw takes it from there to the window,
 // just before the port's menu goes on top and the picture is presented.
-// Off by default, and then it costs nothing. The N64's picture has 240 lines whatever the rendering resolution, so
+// Off by default and with both in the middle, and then it costs nothing. The N64's picture has 240 lines whatever the rendering resolution, so
 // the lines here are those of a 320x240 picture filling the screen's height.
+#include <cmath>
 #include <cstdio>
+#include <string>
 
 #include "DisplayWindow.h"
 #include "language.h"
@@ -14,11 +17,24 @@
 
 namespace {
     // uKind: 1 PVM Monitor, 2 CRT TV, 3 Curved CRT, 4 Composite Video, 5 HD Vivid.
-    const char* const kFragment = R"(#version 330 core
+    const char* const kHead = R"(#version 330 core
 uniform sampler2D uPicture;     // linear, clamped
 uniform vec2 uSize;
 uniform int uKind;
+uniform vec2 uAdjust;           // the exponent of the brightness, and how much of an S the contrast is, -1 to 1
 out vec4 fragColor;
+
+// Black stays black and white stays white, so the bars beside a 4:3 picture do not turn grey and nothing is cut off.
+vec3 adjust(vec3 c) {
+    c = pow(clamp(c, 0.0, 1.0), vec3(uAdjust.x));
+    return c + (c * c * (3.0 - 2.0 * c) - c) * uAdjust.y;
+}
+)";
+    // Without a filter: a small program of its own, so that the first step in the menu does not wait for the big one.
+    const char* const kPlain = R"(
+void main() { fragColor = vec4(adjust(texelFetch(uPicture, ivec2(gl_FragCoord.xy), 0).rgb), 1.0); }
+)";
+    const char* const kFilters = R"(
 
 const float kLines = 240.0, kPi = 3.14159265;
 
@@ -120,15 +136,24 @@ void main() {
     } else {
         c = vivid(uv);
     }
-    fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    fragColor = vec4(adjust(c), 1.0);
 }
 )";
 
-    GLuint g_program = 0, g_target = 0, g_vertices = 0, g_picture = 0;
-    GLint g_size = -1, g_kind = -1;
+    struct Program { GLuint name = 0; GLint size = -1, kind = -1, adjust = -1; };
+    Program g_programs[2];      // kPlain, kFilters
+    GLuint g_target = 0, g_vertices = 0, g_picture = 0;
     int g_width = 0, g_height = 0;
     bool g_failed = false;
     bool g_waiting = false;     // the finished picture is in g_picture, not in the window
+
+    // Five steps to each side: from about two thirds to one and a half times the brightness of the middle tones.
+    float brightness_exponent() { return std::exp2(float(bar::nx::kPictureMiddle - bar::nx::brightness_now()) * 0.14f); }
+    float contrast_curve() { return float(bar::nx::contrast_now() - bar::nx::kPictureMiddle) * 0.16f; }
+    bool wanted() {
+        return bar::nx::screen_filter_now() > 0 || bar::nx::brightness_now() != bar::nx::kPictureMiddle ||
+               bar::nx::contrast_now() != bar::nx::kPictureMiddle;
+    }
 }
 
 const char* bar::nx::screen_filter_name(int filter) {
@@ -144,7 +169,7 @@ const char* bar::nx::screen_filter_name(int filter) {
 extern "C" uint32_t bar_nx_present_target() {
     g_waiting = false;
     const int width = static_cast<int>(dwnd().getScreenWidth()), height = static_cast<int>(dwnd().getScreenHeight());
-    if (bar::nx::screen_filter_now() <= 0 || g_failed || width <= 0 || height <= 0) {
+    if (!wanted() || g_failed || width <= 0 || height <= 0) {
         return 0;
     }
     if (g_target == 0 || width != g_width || height != g_height) {
@@ -194,9 +219,10 @@ void bar::nx::draw_screen_filter(bool replaced) {
     }
     const int filter = screen_filter_now();
     const pass::State state;
-    if (g_program == 0) {
-        g_program = pass::link(kFragment, "screen filter");
-        if (g_program == 0) {       // this one picture as it is, and from then on no filter
+    Program& program = g_programs[filter > 0 ? 1 : 0];
+    if (program.name == 0) {
+        program.name = pass::link((std::string(kHead) + (filter > 0 ? kFilters : kPlain)).c_str(), "screen filter");
+        if (program.name == 0) {       // this one picture as it is, and from then on no filter
             g_failed = true;
             glDisable(GL_SCISSOR_TEST);
             glBindFramebuffer(GL_READ_FRAMEBUFFER, g_target);
@@ -204,19 +230,21 @@ void bar::nx::draw_screen_filter(bool replaced) {
             glBlitFramebuffer(0, 0, g_width, g_height, 0, 0, g_width, g_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
             return;
         }
-        glGenVertexArrays(1, &g_vertices);
-        glUseProgram(g_program);
-        glUniform1i(glGetUniformLocation(g_program, "uPicture"), 0);
-        g_size = glGetUniformLocation(g_program, "uSize");
-        g_kind = glGetUniformLocation(g_program, "uKind");
+        if (g_vertices == 0) glGenVertexArrays(1, &g_vertices);
+        glUseProgram(program.name);
+        glUniform1i(glGetUniformLocation(program.name, "uPicture"), 0);
+        program.size = glGetUniformLocation(program.name, "uSize");
+        program.kind = glGetUniformLocation(program.name, "uKind");
+        program.adjust = glGetUniformLocation(program.name, "uAdjust");
     }
     state.begin(Region{0, 0, g_width, g_height}, g_width, g_height);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, g_picture);
     glBindVertexArray(g_vertices);
-    glUseProgram(g_program);
-    glUniform2f(g_size, static_cast<float>(g_width), static_cast<float>(g_height));
-    glUniform1i(g_kind, filter);
+    glUseProgram(program.name);
+    glUniform2f(program.size, static_cast<float>(g_width), static_cast<float>(g_height));     // not there in kPlain: ignored
+    glUniform1i(program.kind, filter);
+    glUniform2f(program.adjust, brightness_exponent(), contrast_curve());
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

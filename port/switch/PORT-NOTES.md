@@ -806,6 +806,71 @@ layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `s
 Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
 (`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
 
+## The tips in German and French (1.1.7)
+
+The user rewrote some tips in English and Portuguese and wanted them in the game's other languages too (2026-12-24).
+
+* **Texts.** `loading_tips.cpp` has four texts for each tip, and *Tips*, *Loading* and *Press A to play* in four languages. The names of menus are those the game shows in that language, *Beetle Battle* too:
+  *Käfer-Kampf* and *Beetle Bang*. The notice and the port's menu are still in English for German and French.
+* **Which language.** The game never saves its own: nothing but its start and the two menus writes `gGameSettings` + 0x174 (read from the recompiled code), and it starts in English. So
+  `game_language` in `settings.ini` has the last one chosen (`bar_language_frame()`), and is set again when the menu opens (`bar_menus_menu_loaded()`). Portuguese goes by `portuguese` as before.
+* **Letters.** Font 0 has German's and French's under codes of its own; `game_font.cpp` puts those that are needed under Latin-1. Its `#`, which should be ö, is an è in the ROM, so the ö is an o with the dots of
+  the ü. The codes of the parentheses are è and é: *(very high)* would have been *èvery highé*. The start-up screens draw their own.
+
+Host runs: `tp_en`, `tp_pt`, `tp_de`, `tp_fr` all 17 tips, none longer than two lines; `lg_1` to `lg_3` the language changed in *Options* to German, French and Portuguese, and what `settings.ini` has then; `pk_en` back to
+English when the menu opens; `rt3` a race with the cars as they were. Not seen on a console.
+
+## Why the music broke off in the menus (1.1.6)
+
+Of 2026-12-24. The user has tried it: the sound is right.
+
+**The sound.** With 1.1.5 the music still broke off whenever a page of the main menu opened or closed. The cause is the port's own Portuguese: `make_title()` drew the page's title
+("PISTAS", "CARROS") anew every time, letters, two blurs and all, on the App thread, which gives no other thread a turn meanwhile. The recompiled functions poll for the sound
+(rule F); the port's code did not. `BAR_DBG_HOLD=600` over 13 page changes, on the PC (i5-9600KF):
+
+| | longest stretch without a turn for the sound |
+|---|---|
+| 1.1.5, English | 1.1 ms at a page (`bar_font_loaded`: the letters with accents, drawn anew for every font a page loads), 3.5 ms at the first |
+| 1.1.5, Portuguese | 17 to 38 ms at each of the 13 pages |
+| 1.1.6, both | under 1 ms at a page in the port's code; single stretches of up to 2 ms in the game's own |
+
+1.1.5 was only ever measured in English, which is why it missed this. With the App thread 8 times slower than on this PC (`BAR_HOSTTEST_SLOW=8@26`, 13 pages, Portuguese) 1.1.5 has
+23 to 31 gaps of 915 to 1,200 ms together in each of three runs, the longest wait for a chunk about 320 ms. Five runs of 1.1.6: none in three, one of 1 ms (at a moment when the 1.1.5 run beside it
+was late too: this PC) and one of 5 ms; the longest wait 27 to 63 ms. *Inference*: that the console is about that
+much slower, and that this is the gap the user hears. bar.log's `the queue ran empty` says so if it is not.
+
+* The titles are drawn by a thread of their own as soon as the game starts (`Titles` in `bar_portuguese.cpp`), and kept. A page only copies its own.
+* The letters with accents are kept too, by what they are made from.
+* `bar_breathe()` (`bar_preempt.cpp`) is the poll for the port's own long work: the pictures with words, the controller's and the Battle page's.
+* Tried and left out: polls at the bottom of every recompiled loop (2,311 of them). No difference in the same measurement.
+
+**Round cars, tried in 1.1.6 and taken out in 1.1.7.** The cars' bodies and wheels were drawn from finer meshes, made at run time from the loaded models (PN triangles: the corners stay, each triangle
+gets a curved surface). In the host test it looked right; on the console it brought new faults, which the user did not want to have mended, so all of it is gone: the meshes, GLideN64's hook in
+`gSPDisplayList()` and the setting `round_cars`. What it taught about the models: a UVMD has levels of 12 bytes, parts of 0x2C and states of 0x18 with the display list at 8; in a race the player's car is not
+drawn by `func_uvdobj_rom_00401240`, and from files with only the sides one can see (0x64, 0x66 and 0x67).
+
+## Brightness, contrast, anti-aliasing levels, and the sound when a menu changes (1.1.5)
+
+The user's wishes of 2026-12-24. Host test only; no console has seen it yet.
+
+* **Brightness and Contrast.** `screen_filter.cpp`, on the finished picture: with both at 5 and no shader there is no pass at all. Otherwise the picture goes the shaders' way,
+  through a texture and one draw. Brightness is an exponent (2^0.14 a step), contrast a blend towards or away from an S curve: black and white stay where they are, so the bars
+  beside a 4:3 menu stay black. Kept twice like the other video options. A save state's picture and the port's own menu are not changed by them. The bars are the game's volume bars.
+* **Nine rows** need a spacing of 2 for the shaders' warning to stay in the frame (runs `v_de`, `p_pt5`), and in the pause one more flush of the font: it keeps 49 texts, and without it
+  the last names were missing.
+* **Anti-aliasing** `kLevels` in `anti_alias.cpp`; medium has the numbers of before. Pixels changed in much the same picture (`aa1` to `aa3`, `BAR_AA_SHOW=1`): 19,238, 46,500 and 85,172.
+  The cost on the console was not measured.
+* **Defaults.** Handheld resolution 2, once also for a file of 1.1.4; 60 FPS already was the default of both modes. Runs `mg` and `mn` (a file of version 6 and one of version 5).
+
+**The sound when a menu changes.** *This did not mend it; the cause was another one, see 1.1.6. "21 ms at a time" is wrong too: SDL's Switch driver opens at 22050 Hz and
+takes 1024 frames, 46 ms.* The user heard a slight hitch in the main menu, forward and back. The amount of sound kept ready (`ultramodern/src/audio.cpp`) was meant to be
+2.5 VIs, but the sum counts one channel, so it was 1.25, 21 ms. SDL takes 1024 frames of 48 kHz at a time, 21 ms too: a chunk 5 ms late could be too late. In the host test chunks
+do come late just when a page changes, by up to 17 ms (`BAR_DBG_AUDIO=200`, 24 changes a run). Least sound left when a chunk arrived, two runs each side by side:
+1.2 and 1.2 ms with `BAR_AUDIO_BUFFER=2.5`, 17.0 and 22.2 ms with 5, the new value on the Switch. One earlier run at 2.5 had a real gap of 3.8 ms at a page change (`gap2.5`), none at 5.
+The price is 21 ms more between an event and its sound. The game's own thread was not what held the chunks up there: no stretch longer than 1.1 ms without a poll (`BAR_DBG_HOLD=300`),
+and with llvmpipe on two cores no chunk was late, so on the host it was the drawing that took the cores. *Inference*: that the console's hitch is this one. bar.log now says
+`the queue ran empty` when it happens, which settles it.
+
 ## Controls, gyro and two sets of video options (1.1.4)
 
 The user's wishes of 2026-12-23. Everything below ran in the host test only; no console has seen it yet.
