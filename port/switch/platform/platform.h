@@ -15,7 +15,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1.10";
+inline const char* const kPortVersion = "1.2.0";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.

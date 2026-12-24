@@ -26,7 +26,7 @@ It is not an emulator.
 * A menu over the game as well, with − and + held for two seconds
 * Saves in the same Controller Pak format as the PC port
 
-**Status, version 1.1.10:** fully playable, with the features listed above, including save states, customizable controls, gyro steering, multiple video options and five languages. The current version has been verified on a console.
+**Status, version 1.2.0:** fully playable, with the features listed above, including save states, customizable controls, gyro steering, multiple video options and five languages. Version 1.1.10 was verified on a console; 1.2.0 changes only the loading picture and the version number.
 
 ## Playing
 

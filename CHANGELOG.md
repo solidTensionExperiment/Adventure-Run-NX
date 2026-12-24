@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0
+* A chequered-flag badge on the cars in the picture of the loading screen and the installer
+
 ## 1.1.10
 * An installer for the first time: asks for your ROM, copies the game and the ROM, makes the shaders from the ROM so the first races do not stutter, and puts an icon on the HOME menu
 * The folder on the SD card is now `switch/adventurerunnx/`; an older installation is moved there at the first start

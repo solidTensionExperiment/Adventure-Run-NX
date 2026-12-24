@@ -4,6 +4,7 @@
 
 The scene is the finished 3D picture without the HUD, from the host test (port/switch/PORT-NOTES.md, "The picture and the
 tips while loading", has the run). Needs Pillow and numpy.
+The committed picture has a chequered badge painted over the maker's on the cars: do that again after this script.
 """
 import sys
 
