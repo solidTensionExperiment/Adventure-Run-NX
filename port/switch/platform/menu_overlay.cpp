@@ -19,7 +19,7 @@ void bar::nx::take_menu_picture() {
     static bool kept = false;
     static int presents = 0;
     if (scene_was_replaced()) kept = false;
-    const bool wanted = state_picture_wanted(), driving = driving_now();
+    const bool wanted = state_picture_wanted(), driving = driving_now() && !state_picture_held();
     const bool keep = driving && (wanted || (!port_menu_open() && presents++ % 6 == 0));
     if (wanted && !keep && !kept && take_loaded_picture()) return;
     const bool fresh = keep || (wanted && !kept);

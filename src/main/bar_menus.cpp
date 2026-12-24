@@ -5,6 +5,7 @@
 //   Options         "Video" with More Options, before Graphics: Resolution, Screen, Anti-Aliasing, HD Graphics Pack,
 //                   Shaders, Auto Overclock
 //   Pause           Load State and Save State after Restart; Options also in a Beetle Battle
+//   After a race    of a championship: Create a Save State?, when the game has asked about the Controller Pak
 //   Pause, Options  Video, Graphics, Audio, Rumble. More Options as above; Rumble: the strength, or Select Controller with more than one connected
 //
 // Nothing here imitates the game's menus: they are its own. A page of the modules "selection" (menus) and "pause" is a node
@@ -21,8 +22,10 @@
 // The only function of the game that needs hooks is the one that draws the values of Options in the menus, which
 // knows its rows by number (scripts/fix-recompiled.sh, rule M). On other platforms the hooks do nothing.
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "recomp.h"
@@ -56,6 +59,10 @@ extern "C" {
     void func_pause_004026C4(uint8_t* rdram, recomp_context* ctx);       // a bar: value, of, x, y
     void func_pause_004020F0(uint8_t* rdram, recomp_context* ctx);       // opens Options
     void func_pause_0040048C(uint8_t* rdram, recomp_context* ctx);       // back
+    void func_pause_00404160(uint8_t* rdram, recomp_context* ctx);       // leaves the Rumble Pak page
+    void bar_nx_hold_picture();                                          // game_slots.cpp
+    void func_pause_004001F0(uint8_t* rdram, recomp_context* ctx);
+    void func_pause_00403E6C(uint8_t* rdram, recomp_context* ctx);
     void uvLoadFile(uint8_t* rdram, recomp_context* ctx);
     void uvUnloadFile(uint8_t* rdram, recomp_context* ctx);
 }
@@ -88,6 +95,8 @@ namespace {
     constexpr int kPauseOptionsNode = 0x5734, kPauseOptionsList = 0x5728, kPauseOptionsItems = 0x5698, kPauseOptionsPos = 0x5724;
     constexpr int kSureNode = 0x55BC, kSureTitles = 0x5864, kOptionsTitles = 0x5870, kHeadings = 0x584C, kValues = 0x57C8, kMaps = 0x5828;
     constexpr int kColumn = 0x5344;                     // the string whose width is that of the names
+    constexpr int kSavingNode = 0x5B58, kPaksNode = 0x5BA0, kSavingTitles = 0x5C60;     // char*[2][3]: Save Progress?, Save Game Data?
+    constexpr int kSavingStep = 0x6F98, kAnsweredStep = 8, kRaceType = 0x6F74, kChampionship = 2;       // in gGameSettings
     constexpr int kStandard = 11, kDrawPage = 1, kDrawOptions = 12, kNothing = 22;      // entries of its table
 
     // ---- Ours: above the N64's 8 MB ---------------------------------------------------------------
@@ -103,8 +112,10 @@ namespace {
                        kPauseLoad = kPauseMore + kPageSize, kPauseSave = kPauseLoad + kPageSize, kPauseSure = kPauseSave + kPageSize,
                        kPauseRumble = kPauseSure + kPageSize, kPagesEnd = kPauseRumble + kPageSize;
     constexpr uint32_t kLanguageRows = kPagesEnd, kStep = kLanguageRows + 4 * kItemSize;
+    constexpr uint32_t kAskRows = kStep + 4, kPauseAsk = kAskRows + 2 * kItemSize, kPauseAfter = kPauseAsk + kPageSize,
+                       kAsked = kPauseAfter + kPageSize;
     constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413132;    // the lists are those of version 1.1.1
-    static_assert(kStep + 4 <= kMark);
+    static_assert(kAsked + 4 <= kMark);
     // Not in save states: always the same, or made again. The addresses of the native functions are in saved tables,
     // so they have to stay as they are.
     constexpr uint32_t kStrings = 0x80FFC000, kStringsEnd = 0x80FFDE00, kNative = 0x80FFDF00;
@@ -132,7 +143,9 @@ namespace {
         kwLow, kwMedium, kwHigh, kwVeryHigh, kwWide, kwNarrow, kwOn, kwOff, kwNotInstalled, kwShaders, kwAutoClock, kwSysClk,
         kwNoShader, kwScanlines, kwCrt, kwCurvedCrt, kwComposite, kwVivid, kwNote1, kwNote2,
         kwRumble, kwIntensity, kwSelectController, kwController1, kwController2, kwController3, kwController4,
-        kwEmpty, kwLoading, kwSaving, kwSaved, kwNotSaved, kwNotNow, kwCannotLoad, kwIsEmpty, kwPortuguese, kWords
+        kwEmpty, kwLoading, kwSaving, kwSaved, kwNotSaved, kwNotNow, kwCannotLoad, kwIsEmpty, kwPortuguese,
+        // New ones only here, and none above changed: lists in save states have the addresses of these.
+        kwSaveToPak, kwAskState, kwMonitor, kWords
     };
     const char* const kWord[kWords][3] = {
         {"Load State", "Stand laden", "Charger"},
@@ -180,6 +193,9 @@ namespace {
         {"This state cannot be loaded", "Kann nicht geladen werden", "Chargement impossible"},
         {"This slot is empty", "Dieser Platz ist leer", "Cet emplacement est vide"},
         {"Portugu\xEAs", "Portugu\xEAs", "Portugu\xEAs"},
+        {"Save to Controller Pak?", "Auf Controller Pak sichern?", "Sauver sur Controller Pak ?"},
+        {"Create a Save State?", "Save State anlegen?", "Cr)er un Save State ?"},
+        {"PVM Monitor", "PVM-Monitor", "Moniteur PVM"},
     };
     uint32_t g_word[kWords][3];
     uint32_t g_text = 0;        // where a string made on the spot goes
@@ -303,7 +319,10 @@ namespace {
             }
             case kScreenRow: return bar_nx_option(kScreen) ? kwWide : kwNarrow;
             case kAntialiasRow: return bar_nx_option(kAntialias) ? kwOn : kwOff;
-            case kShaderRow: return (Word)(kwNoShader + bar_nx_option(kShader));
+            case kShaderRow: {
+                const int shader = bar_nx_option(kShader);
+                return shader == 1 ? kwMonitor : (Word)(kwNoShader + shader);       // kwScanlines until 1.1.2
+            }
             // On, but sys-clk sets the clocks itself: that is what it says then.
             case kClockRow: return !bar_nx_option(kAutoClock) ? kwOff : bar_nx_option(kClockTaken) ? kwSysClk : kwOn;
             default: return !bar_nx_option(kHdThere) ? kwNotInstalled : bar_nx_option(kHd) ? kwOn : kwOff;
@@ -549,13 +568,15 @@ namespace {
 
     // ---- Making the pages -------------------------------------------------------------------------
     enum Native { knSelAction, knSelDraw, knSelUpdate, knSelEnter, knSelExit, knPauseAction, knPauseDraw, knPauseSlots, knPauseUpdate,
-                  knPausePage, knPauseOptions, knSelLanguage, knSelLanguageRow, kNatives };
+                  knPausePage, knPauseOptions, knSelLanguage, knSelLanguageRow,
+                  knPauseSaving, knPausePaks, knPausePaksDraw, kNatives };
     // Which entry of its table each has, and what the game had there.
     struct Place { bool paused; int index, original; };
     constexpr Place kPlace[kNatives] = {{false, 3, 0x2F80}, {false, 7, 0x319C}, {false, 10, 0x3284}, {false, 13, 0x38E0}, {false, 14, 0x3AC8},
                                         {true, 10, 0x21BC}, {true, 18, 0x23A4}, {true, 21, 0x2470}, {true, kStandard, 0x544},
                                         {true, kDrawPage, 0xEEC}, {true, kDrawOptions, 0x197C},
-                                        {false, 15, 0x3B40}, {false, 16, 0x390C}};
+                                        {false, 15, 0x3B40}, {false, 16, 0x390C},
+                                        {true, 30, 0x2914}, {true, 40, 0x41A0}, {true, 41, 0x423C}};
 
     // What the game had there.
     void original(uint8_t* rdram, recomp_context* ctx, Native which) {
@@ -895,12 +916,75 @@ namespace {
     }
     bool g_battle_bars = false;
 
+    // ---- After a race of a championship ------------------------------------------------------------
+    // The game asks about the Controller Pak (the page kSavingNode, func_pause_00402914) and goes on once kSavingStep is
+    // kAnsweredStep. Then comes the question about a save state; kAsked, in the N64's memory, says where that is.
+    enum { kNotAsked, kAsking, kDone };
+
+    void ask_for_state(uint8_t* rdram) {
+        const uint32_t sure = (uint32_t)MEM_W(kItems, at(list_of(rdram, pau(kSureNode))));
+        for (int i = 0; i < 2; i++) {       // Yes and No
+            copy_item(rdram, kAskRows, i, sure, i);
+            MEM_H(i * kItemSize + kAction, at(kAskRows)) = (int16_t)kPlace[knPauseAction].index;
+        }
+        const int draw = kPlace[knPauseDraw].index;
+        put_page(rdram, {kPauseAsk, kAskRows, 0, 2, 0, 160, 100, kStandard, draw, kNothing, kNothing});
+        put_page(rdram, {kPauseAfter, kMoreItems, kPauseAsk, 0, 1, 0, 0, kPlace[knPauseSlots].index, draw, kNothing, kNothing});
+        MEM_W(0, at(kAsked)) = kAsking;
+        open_page(rdram, kPauseAsk);
+        MEM_B(0, at(pau(kPauseLatch))) = 1;         // the button that answered the game is not for this page
+        MEM_B(1, at(pau(kPauseLatch))) = 1;
+    }
+
+    // Nothing to ask about Rumble Paks: on to what comes after that page, as its Press Start does.
+    void leave_paks(const Game& game) {
+        uint8_t* const rdram = game.rdram;
+        if (current(rdram, true) == pau(kPaksNode)) game.call(func_pause_00404160);
+    }
+
+    void pause_saving(uint8_t* rdram, recomp_context* ctx) {
+        bar_nx_hold_picture();
+        const bool answered = MEM_H(kSavingStep, at(kSettings)) == kAnsweredStep;
+        if (answered && MEM_W(kRaceType, at(kSettings)) == kChampionship && MEM_W(0, at(kAsked)) != kDone) return ask_for_state(rdram);
+        MEM_W(0, at(kAsked)) = kNotAsked;
+        original(rdram, ctx, knPauseSaving);
+        leave_paks({rdram, ctx});
+    }
+
+    void state_answered(uint8_t* rdram, recomp_context* ctx) {
+        g_ready = false;
+        g_message = -1;
+        MEM_W(0, at(kAsked)) = kDone;
+        MEM_W(0, at(pau(kPauseNode))) = (int32_t)pau(kSavingNode);
+        pause_saving(rdram, ctx);
+    }
+
+    void pause_paks(uint8_t* rdram, recomp_context* ctx) { leave_paks({rdram, ctx}); }
+    void pause_paks_draw(uint8_t*, recomp_context*) {}
+
     void pause_action(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, true);
         const Page page = pause_page(rdram, ctx);
         const int row = selected_in(rdram, node);
         const bool battle = node == pau(kBattleNode);
-        if ((battle || node == pau(kRaceNode)) && (row == kLoadRow || row == kSaveRow)) {
+#if defined(BAR_HOSTTEST)
+        // BAR_HOSTTEST_SAVE_PAGE=1: Save State opens the championship's page after a race.
+        static const bool save_page = std::getenv("BAR_HOSTTEST_SAVE_PAGE") != nullptr;
+        if (save_page && node == pau(kRaceNode) && row == kSaveRow) {
+            MEM_H(0x88, at(kSettings)) = 1;         // no HUD: a championship's has a picture that this race did not load
+            MEM_W(kRaceType, at(kSettings)) = kChampionship;
+            MEM_H(0x6F96, at(kSettings)) = 1;
+            MEM_W(0x6F90, at(kSettings)) = 0;
+            page.call(func_pause_004001F0, 6);
+            page.call(func_pause_00403E6C);
+            return;
+        }
+#endif
+        if (node == kPauseAsk) {
+            if (row != 0) return state_answered(rdram, ctx);
+            open_page(rdram, kPauseAfter);
+            open_slots(rdram);
+        } else if ((battle || node == pau(kRaceNode)) && (row == kLoadRow || row == kSaveRow)) {
             open_page(rdram, row == kLoadRow ? kPauseLoad : kPauseSave);
             open_slots(rdram);
         } else if (battle && row == kBattleOptionsRow) {
@@ -931,17 +1015,35 @@ namespace {
 
     void pause_slots(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, true);
-        if (node != kPauseLoad && node != kPauseSave) return original(rdram, ctx, knPauseSlots);
+        const bool after = node == kPauseAfter;     // a race of a championship
+        if (node != kPauseLoad && node != kPauseSave && !after) return original(rdram, ctx, knPauseSlots);
         const Page page = pause_page(rdram, ctx);
-        const bool save = node == kPauseSave;
+        const bool save = node == kPauseSave || after;
+        if (after) {
+            bar_nx_hold_picture();
+            // Saved: that stays for a moment, or until the next press.
+            static std::chrono::steady_clock::time_point since;
+            static bool saved = false;
+            const bool now = g_ready && g_state == State::Choose && g_message == kwSaved;
+            if (now && !saved) since = std::chrono::steady_clock::now();
+            saved = now;
+            if (now) {
+                if (pressed_keys(page) != 0 || std::chrono::steady_clock::now() - since > std::chrono::milliseconds(1500)) {
+                    saved = false;
+                    state_answered(rdram, ctx);
+                }
+                return;
+            }
+        }
         bool accept = false;
         if (update_slots(page, save, accept)) {
             g_ready = false;
             MEM_B(1, at(pau(kPauseLatch))) = 1;         // the B that is still held is not for the page before
             page.call(func_pause_0040048C);
-            MEM_H(kSelected, at(list_of(rdram, current(rdram, true)))) = save ? kSaveRow : kLoadRow;
+            if (!after) MEM_H(kSelected, at(list_of(rdram, current(rdram, true)))) = save ? kSaveRow : kLoadRow;
         } else if (accept && save && g_used[g_slot]) {
             open_page(rdram, kPauseSure);
+            MEM_W(kPrevious, at(kPauseSure)) = (int32_t)node;
             MEM_H(kSelected, at(list_of(rdram, kPauseSure))) = 1;       // No
             MEM_B(0, at(pau(kPauseLatch))) = 1;
         } else if (accept) {
@@ -1047,7 +1149,9 @@ namespace {
         if (node == kPauseMore) {
             draw_backdrop(page, g_word[kwMoreOptions][lang], kTitleY - 14);
             more_draw(page, node, 160);
-        } else if (node == kPauseLoad || node == kPauseSave) {
+        } else if (node == kPauseAsk) {
+            draw_backdrop(page, g_word[kwAskState][lang], 124);
+        } else if (node == kPauseLoad || node == kPauseSave || node == kPauseAfter) {
             draw_backdrop(page, g_word[node == kPauseLoad ? kwLoadState : kwSaveState][lang], kTitleY, 0xB4);
             draw_slots(page, 56, 189);
         } else if (node == kPauseSure) {
@@ -1076,12 +1180,15 @@ namespace {
 
     void put_native(uint8_t* rdram, bool paused) {
         constexpr recomp_func_t* kFunctions[kNatives] = {sel_action, sel_draw, sel_update, sel_enter, sel_exit, pause_action, pause_draw,
-                                                         pause_slots, pause_update, pause_page_draw, pause_options, sel_language, sel_language_row};
+                                                         pause_slots, pause_update, pause_page_draw, pause_options, sel_language, sel_language_row,
+                                                         pause_saving, pause_paks, pause_paks_draw};
         for (int i = 0; i < kNatives; i++) {
             const uint32_t address = kNative + (uint32_t)i * 4;
             recomp::overlays::add_loaded_function((int32_t)address, kFunctions[i]);
             if (kPlace[i].paused == paused) MEM_W(kPlace[i].index * 4, at(paused ? pau(kPauseTable) : sel(kSelTable))) = (int32_t)address;
         }
+        // Which of the two ways to save the game's own question is about.
+        for (int i = 0; paused && i < 6; i++) MEM_W(i * 4, at(pau(kSavingTitles))) = (int32_t)g_word[kwSaveToPak][i % 3];
     }
 
     // ---- Options in the menus: the values ---------------------------------------------------------
@@ -1131,13 +1238,20 @@ extern "C" void bar_menus_pause_loaded(uint8_t* rdram) {
 namespace {
     uint32_t g_aside_node = 0;
     int g_aside_selected = 0;
+    bool g_aside_asked = false;
 }
 extern "C" void bar_menus_saving(uint8_t* rdram, int done) {
     if (done == 0) {
         g_aside_node = 0;
         if (MEM_W(0, at(kMark)) == (int32_t)kMarkValue && pause_in_memory(rdram)) {
             const uint32_t node = current(rdram, true);
-            if (node == kPauseLoad || node == kPauseSave || node == kPauseSure) {
+            g_aside_asked = MEM_W(0, at(kAsked)) == kAsking && (node == kPauseAsk || node == kPauseAfter || node == kPauseSure);
+            if (g_aside_asked) {        // after a race: it goes on behind the question
+                g_aside_node = node;
+                g_aside_selected = MEM_H(kSelected, at(list_of(rdram, pau(kSavingNode))));
+                MEM_W(0, at(pau(kPauseNode))) = (int32_t)pau(kSavingNode);
+                MEM_W(0, at(kAsked)) = kDone;
+            } else if (node == kPauseLoad || node == kPauseSave || node == kPauseSure) {
                 const uint32_t root = (uint32_t)MEM_W(kPrevious, at(kPauseSave)), list = list_of(rdram, root);
                 g_aside_node = node;
                 g_aside_selected = MEM_H(kSelected, at(list));
@@ -1150,6 +1264,7 @@ extern "C" void bar_menus_saving(uint8_t* rdram, int done) {
         if (g_aside_node != 0) {
             MEM_H(kSelected, at(list_of(rdram, current(rdram, true)))) = (int16_t)g_aside_selected;
             MEM_W(0, at(pau(kPauseNode))) = (int32_t)g_aside_node;
+            if (g_aside_asked) MEM_W(0, at(kAsked)) = kAsking;
         }
         if (g_ready) read_slots(rdram);
     }

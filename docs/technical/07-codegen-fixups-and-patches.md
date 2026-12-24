@@ -337,6 +337,8 @@ bottom, `+0xE10` in front of the camera): the place moves with the full screen.
 
 Marked `BAR PAKS:`, at the top of `func_pause_0040423C`, into `src/main/bar_controller.cpp` (`bar_rumble_page`); the Switch build only. Points the page's three lines,
 `char*[3][language]` at `pause + 0x5CFC`, at an empty string. The function draws them, then the blinking *Press Start*.
+Since 1.1.3 the page is not reached any more: `src/main/bar_menus.cpp` puts its own functions in the pause module's table for it (index 40, its update, calls
+`func_pause_00404160`, what *Press Start* calls; 41, its drawing, draws nothing). The rule is left as a second line of defence.
 
 #### Rule V — save states
 
@@ -356,6 +358,13 @@ For the game the language stays English. A fourth column in its tables was looke
 fourth would read the next text's English.
 
 ---
+
+#### Rule X — scenery keeps its full model longer
+
+Marked `BAR SCENERY:`, one hook in `func_uvterra_rom_004076A8` at `0x87E07934`, which draws a track's fixed objects, after it has asked the model for the level of
+detail as rule R's function does. `bar_scenery_detail` in `src/main/bar_frustum.cpp` answers with the level for a quarter of the distance (`BAR_SCENERY_DETAIL`,
+default 4; 1 = the game's own). A curve sign's lower level is the board without its two legs. `BAR_DBG_LOD=1` prints the levels: most scenery in Mount Mayhem has two,
+up to 75 and 200, 100 and 350 or 300 and 500 units. How far an object is drawn at all does not change. On platforms other than the Switch the answer is returned as it was.
 
 ## Part 2 — MIPS patches
 

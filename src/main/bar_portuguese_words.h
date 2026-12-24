@@ -333,6 +333,7 @@ static constexpr Words kGameWords[] = {
     {"You Advanced!", "Voc\xEA se classificou!"},
     {"Save Progress?", "Salvar o progresso?"},
     {"Save Game Data?", "Salvar o jogo?"},
+    {"Save to Controller Pak?", "Salvar no Controller Pak?"},
     {"Saving.", "Salvando."},
     {"Please wait one moment.", "Aguarde um momento."},
     {"Please remove the Rumble Pak and", "Retire o Rumble Pak e"},
@@ -413,6 +414,8 @@ static constexpr Words kColourWords[] = {
 
 // The port's own, in src/main/bar_menus.cpp, where some words are about something else than in the game's.
 static constexpr Words kPortWords[] = {
+    {"Create a Save State?", "Criar um Save State?"},
+    {"PVM Monitor", "Monitor PVM"},
     {"Load State", "Carregar Jogo"},
     {"Save State", "Salvar Jogo"},
     {"More Options", "Mais Op\xE7\xF5""es"},

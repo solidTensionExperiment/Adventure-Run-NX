@@ -135,6 +135,15 @@ void bar::nx::take_state_picture(std::vector<uint32_t> pixels) {
     g_picture = std::move(pixels);
 }
 
+// The question about saving after a race is on the screen: the picture of the race is the one from before it.
+static std::atomic<uint64_t> g_held_at{0};
+extern "C" void bar_nx_hold_picture() {
+    g_held_at.store(now_ms());
+}
+bool bar::nx::state_picture_held() {
+    return now_ms() - g_held_at.load() < 400;
+}
+
 bool bar::nx::scene_was_replaced() {
     return g_scene_stale.exchange(false);
 }

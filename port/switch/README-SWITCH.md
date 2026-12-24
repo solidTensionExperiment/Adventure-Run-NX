@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`) but not yet on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -74,6 +74,7 @@ In the menus A selects, B goes back, and the left stick or the D-pad moves.
   **Auto Overclock**. Left and right change them, at once, and they are kept in `settings.ini`.
 * *Options > Language*, in the menus: English, German, French and **Portuguese (Brazil)**, which is the port's own. The voices and the words in the intro are English in every language.
 * *Load State*, in the main menu after *Records*, and *Load State* and *Save State* in the pause menu of races and of Beetle Battle.
+  After a championship race the game first asks *Save to Controller Pak?* (the N64's own save), then *Create a Save State?*.
 * *Options > Rumble* in the pause menu: *Intensity* with one controller; with more, *Select Controller* shows all of them. The controller vibrates with each change.
   A Beetle Battle's pause menu has *Options* too.
 
@@ -152,7 +153,7 @@ Changes to the file apply at the next start.
 | `rumble_1` to `rumble_4` | `100` | vibration strength of players 1 to 4 in percent, `0` = off; in the pause menu's options too |
 | `antialias` | `1` | smooths the edges of the 3D picture at every resolution; `0` = off; also *More Options > Anti-Aliasing* |
 | `hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); also *More Options > HD Graphics Pack* |
-| `shader` | `0` | *More Options > Shaders*, beta: `1` = Scanlines, `2` = CRT TV, `3` = Curved CRT, `4` = Composite Video, `5` = HD Vivid |
+| `shader` | `0` | *More Options > Shaders*, beta: `1` = PVM Monitor (Scanlines until 1.1.2), `2` = CRT TV, `3` = Curved CRT, `4` = Composite Video, `5` = HD Vivid |
 | `portuguese` | `0` | `1` = Portuguese (Brazil) in place of English; *Options > Language* |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: the pattern and the Custom map of a player who has used both kinds of controller |
 | `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |

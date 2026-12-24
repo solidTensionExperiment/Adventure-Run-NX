@@ -13,7 +13,7 @@
 #include "scene_pass.h"
 
 namespace {
-    // uKind: 1 Scanlines, 2 CRT TV, 3 Curved CRT, 4 Composite Video, 5 HD Vivid.
+    // uKind: 1 PVM Monitor, 2 CRT TV, 3 Curved CRT, 4 Composite Video, 5 HD Vivid.
     const char* const kFragment = R"(#version 330 core
 uniform sampler2D uPicture;     // linear, clamped
 uniform vec2 uSize;
@@ -37,6 +37,23 @@ vec3 stripes(vec3 c, float x, float depth) {
     vec3 mask = vec3(1.0 - depth);
     if (k < 0.5) mask.r = 1.0; else if (k < 1.5) mask.g = 1.0; else mask.b = 1.0;
     return c * mask;
+}
+
+// A studio monitor on RGB: each of the 240 lines is a beam of its own, wider where it is brighter, sharp from side to
+// side, behind the fine upright wires of an aperture grille. No halo and no curve. Mixed as light, not as the numbers of it.
+vec3 monitor(vec2 uv, vec2 pixel) {
+    float y = uv.y * kLines, row = floor(y);
+    vec2 px = 1.0 / uSize;
+    vec3 sum = vec3(0.0);
+    for (int i = -1; i <= 1; i++) {
+        float centre = row + float(i) + 0.5;
+        vec2 a = vec2(uv.x - px.x * 0.6, (centre - 0.2) / kLines), b = vec2(uv.x + px.x * 0.6, (centre + 0.2) / kLines);
+        vec3 c = (at(a) + at(b) + at(vec2(a.x, b.y)) + at(vec2(b.x, a.y))) * 0.25;
+        c = pow(c, vec3(2.2));
+        vec3 d = (y - centre) / mix(vec3(0.27), vec3(0.45), sqrt(c));
+        sum += c * exp(-0.5 * d * d);
+    }
+    return pow(stripes(sum, pixel.x, 0.30) * 1.38, vec3(1.0 / 2.2));
 }
 
 vec3 tube(vec2 uv, vec2 pixel) {
@@ -74,7 +91,7 @@ void main() {
     vec2 uv = gl_FragCoord.xy / uSize;
     vec3 c;
     if (uKind == 1) {
-        c = lines(at(uv), uv.y, 0.5) * 1.12;
+        c = monitor(uv, gl_FragCoord.xy);
     } else if (uKind == 2) {
         c = tube(uv, gl_FragCoord.xy);
     } else if (uKind == 3) {
@@ -115,8 +132,8 @@ void main() {
 }
 
 const char* bar::nx::screen_filter_name(int filter) {
-    static const char* const kNames[kScreenFilters] = {"Off", "Scanlines", "CRT TV", "Curved CRT", "Composite Video", "HD Vivid"};
-    static const char* const kNomes[kScreenFilters] = {"Desligado", "Scanlines", "TV de Tubo", "TV Curva", "Composto", "HD Vibrante"};
+    static const char* const kNames[kScreenFilters] = {"Off", "PVM Monitor", "CRT TV", "Curved CRT", "Composite Video", "HD Vivid"};
+    static const char* const kNomes[kScreenFilters] = {"Desligado", "Monitor PVM", "TV de Tubo", "TV Curva", "Composto", "HD Vibrante"};
     return (portuguese_now() ? kNomes : kNames)[filter >= 0 && filter < kScreenFilters ? filter : 0];
 }
 
@@ -131,10 +148,10 @@ extern "C" uint32_t bar_nx_present_target() {
         return 0;
     }
     if (g_target == 0 || width != g_width || height != g_height) {
-        GLint draw = 0, read = 0, bound = 0;
+        GLint draw = 0, read = 0;
+        const GLuint bound = bar::nx::gl_bound_texture();
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
         if (g_target == 0) {
             glGenFramebuffers(1, &g_target);
             glGenTextures(1, &g_picture);
@@ -147,7 +164,7 @@ extern "C" uint32_t bar_nx_present_target() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glBindTexture(GL_TEXTURE_2D, GLuint(bound));
+        glBindTexture(GL_TEXTURE_2D, bound);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_target);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_picture, 0);
         const bool complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;

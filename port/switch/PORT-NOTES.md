@@ -806,6 +806,24 @@ layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `s
 Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
 (`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
 
+## Signs, a save state after a championship race, the flash (1.1.3)
+
+**Curve signs without legs.** The game swaps a sign for its board alone while it is still well in sight. `bar_scenery_detail()`
+([rule X](../../docs/technical/07-codegen-fixups-and-patches.md#rule-x--scenery-keeps-its-full-model-longer)) keeps each level 4 times as far. Host runs `p1` (`BAR_SCENERY_DETAIL=1`) and
+`p4` (4), Mount Mayhem 13 to 14 s after the start: at 1 the nearest two to five of seven signs have legs, at 4 all of them. Draws per frame at the same places are within 2 % of each other
+(`s1`, `s4`). **Not measured**: the cost on the console.
+
+**The question after the save.** After a championship race the game asks about the Controller Pak (page 6 of the module `pause`); its title now says *Save to Controller Pak?*. Whatever the answer,
+*Create a Save State?* follows: Yes opens the four slots, No goes on. The state is taken with that question put aside, so that one that is loaded goes on with the championship.
+The Rumble Pak page behind it is gone, *Press Start* too. Host runs with `BAR_HOSTTEST_SAVE_PAGE=1` (Save State in a race's pause opens page 6 as a championship): `v2` yes, saved, *You Advanced!*; `v3` no;
+`v4` loads that state and goes on to the next race. `v5` and `v6` in Portuguese, with B back to the question and a used slot. **A whole championship race was not played to its end.**
+
+**A flash with a shader on**, when a menu scrolls to the next page. `scene_pass.h` and `screen_filter.cpp` put the texture back that was bound before, by the driver's name for it, through a function that
+expects GLideN64's (the mistake of 0.6.0's overlay). A texture that was created in that very frame then got the wrong picture. They ask `gl_bound_texture()` now. `BAR_DBG_TEXTURE_NAMES=37`, shader 2, race to main menu, two pages forward:
+1.1.2 has 4 pictures that differ from both neighbours (`fo6`), 1.1.3 none (`fn6`). *Inference*: that this is all of what is seen on the console.
+
+**PVM Monitor instead of Scanlines.** 240 beam lines that widen with brightness and an aperture grille, mixed in linear light. It keeps the setting's number, `shader=1`.
+
 ## The line of dots in the pictures (0.5.6)
 
 A horizontal line of white and coloured dots, one screen pixel high, in the VW logo, in the Coventry Cove
@@ -1208,7 +1226,7 @@ flat keeps to its quarter's nearer side; the map and the arrows on it stay in th
 ## The page after the championship's save (0.6.1)
 
 "If Rumble Paks are to be used..." has a second copy in the module `pause`, drawn by `func_pause_0040423C` ([rule U](../../docs/technical/07-codegen-fixups-and-patches.md#rule-u--no-rumble-pak-page-after-a-save)).
-Its three lines are emptied, *Press Start* stays. Checked by putting the page into the pause menu's table (`pk1`); the championship itself was not played to there.
+Its three lines are emptied, *Press Start* stays (until 1.1.3, which skips the page). Checked by putting the page into the pause menu's table (`pk1`); the championship itself was not played to there.
 
 ## Is the car too fast? (0.6.1)
 

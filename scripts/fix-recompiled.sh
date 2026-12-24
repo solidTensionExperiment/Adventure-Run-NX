@@ -684,6 +684,26 @@ done
 require "$(count_in_funcs '^        ctx->r2 = bar_object_detail(rdram, (unsigned)ctx->r17, (unsigned)ctx->f26.u32l, (int)ctx->r2);$')" 1 \
     "level of detail of the cars" "func_uvdobj_rom_00401240 ... 0x85C01474: addiu \$at, \$zero, 0xFF"
 
+# (X) The scenery keeps its full models farther away, the legs of the signs with them: src/main/bar_frustum.cpp
+# (bar_scenery_detail). One hook in func_uvterra_rom_004076A8 at 0x87E07934, where $v0 is the level of detail the model gave;
+# $s1 is the model, $f2 the squared distance.
+for f in $(grep -lF -- 'RECOMP_FUNC void func_uvterra_rom_004076A8(' "$RF"/*.c); do
+    if ! grep -q 'BAR SCENERY:' "$f"; then
+        awk '
+            /^RECOMP_FUNC void / { infn = /func_uvterra_rom_004076A8\(/ }
+            infn && /^    \/\/ 0x87E07934: / {
+                print "    { /* BAR SCENERY: level of detail (src/main/bar_frustum.cpp) */"
+                print "        extern int bar_scenery_detail(uint8_t*, unsigned, unsigned, int);"
+                print "        ctx->r2 = bar_scenery_detail(rdram, (unsigned)ctx->r17, (unsigned)ctx->f2.u32l, (int)ctx->r2);"
+                print "    }"
+            }
+            { print }
+        ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    fi
+done
+require "$(count_in_funcs '^        ctx->r2 = bar_scenery_detail(rdram, (unsigned)ctx->r17, (unsigned)ctx->f2.u32l, (int)ctx->r2);$')" 1 \
+    "level of detail of the scenery" "func_uvterra_rom_004076A8 ... 0x87E07934: addiu \$at, \$zero, 0xFF"
+
 # (S) Setup Controller for players 3 and 4: src/main/bar_controller.cpp ("Players 3 and 4") explains it; off the Switch
 # build the hooks change nothing and the tables are the game's own. In the selection module, and two outside it:
 #   * tables   the Custom list's indices (+0x21C70, func_selection_0040FDB4, 004103CC, 0040F294, 0040F4BC, 0040F64C,

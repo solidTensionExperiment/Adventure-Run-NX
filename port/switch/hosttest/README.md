@@ -67,6 +67,8 @@ the frames rather than trusting the seconds.
 | `BAR_DUMP_PICTURES=<folder>` | writes each picture the port has repainted (controller screen, Custom list, Battle page; that one in parts too, `battle_*`) as raw little-endian RGBA16, `repainted_<name>_<w>x<h>_<tile w>x<tile h>.rgba16` |
 | `BAR_DUMP_TEX=<folder>` | writes each new texture as raw RGBA8, `<key>_<w>x<h>_<edges>_<number in the ROM or -1>.rgba`; with an HD pack in use, only what the pack does not have |
 | `BAR_HD_DECODE=1` | unpacks the HD textures before OpenGL gets them: llvmpipe takes seconds per frame with BC7 |
+| `BAR_HOSTTEST_SAVE_PAGE=1` | *Save State* in a race's pause menu opens the page that the game shows after a championship race |
+| `BAR_SCENERY_DETAIL=<n>` | how many times farther than the game's own scenery keeps its full model (4; 1 = the game's) |
 | `BAR_DBG_TEXTURE_NAMES=<n>` | skips that many of the driver's texture names at the start, so that they differ from GLideN64's as they do on the console after a while |
 | `BAR_DBG_SUN=1` | prints the sun's place and how much of it one sees |
 | `BAR_DBG_DT=1` | prints simulated against real time once in a while |

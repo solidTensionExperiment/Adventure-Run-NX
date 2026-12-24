@@ -72,7 +72,7 @@ namespace {
         {"hd_textures", &bar::nx::Settings::hd_textures, 0, 1,
          "1 = use the HD textures in hd_textures.bin when it is there; also in Options, More Options"},
         {"shader", &bar::nx::Settings::shader, 0, bar::nx::kScreenFilters - 1,
-         "Beta, it can cause glitches and slowdowns: 0 = off, 1 = Scanlines, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
+         "Beta, it can cause glitches and slowdowns: 0 = off, 1 = PVM Monitor, 2 = CRT TV, 3 = Curved CRT, 4 = Composite Video,"
          " 5 = HD Vivid; also in Options, More Options, and in the port's menu"},
         {"portuguese", &bar::nx::Settings::portuguese, 0, 1,
          "1 = Portuguese (Brazil) instead of English; also in Options, Language"},

@@ -10,6 +10,8 @@
 
 namespace bar::nx {
 
+uint32_t gl_bound_texture();        // gl_batch.cpp
+
 // Pixels of the framebuffer's texture; row 0 is the top of the picture.
 struct Region {
     int left = 0, top = 0, right = 0, bottom = 0;
@@ -85,7 +87,7 @@ void main() {
             glGetIntegerv(GL_CULL_FACE, &cull);
             for (int i = 0; i < 2; i++) {
                 glActiveTexture(GLenum(GL_TEXTURE0 + i));
-                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture[i]);
+                texture[i] = gl_bound_texture();    // not what OpenGL says: that is the driver's name, and binding it binds another texture
             }
         }
         void begin(const Region& region, int width, int height) const {
@@ -99,7 +101,7 @@ void main() {
         ~State() {
             for (int i = 0; i < 2; i++) {
                 glActiveTexture(GLenum(GL_TEXTURE0 + i));
-                glBindTexture(GL_TEXTURE_2D, GLuint(texture[i]));
+                glBindTexture(GL_TEXTURE_2D, texture[i]);
             }
             glActiveTexture(GLenum(unit));
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
@@ -116,7 +118,8 @@ void main() {
 
     private:
         GLint program = 0, draw = 0, read = 0, vertices = 0, unit = 0, viewport[4] = {}, box[4] = {};
-        GLint blend = 0, depth_test = 0, scissor = 0, cull = 0, texture[2] = {};
+        GLint blend = 0, depth_test = 0, scissor = 0, cull = 0;
+        GLuint texture[2] = {};
     };
 }
 

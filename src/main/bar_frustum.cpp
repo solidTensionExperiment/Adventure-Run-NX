@@ -513,39 +513,54 @@ extern "C" int bar_glare_visibility(uint8_t *) { return 0; }
 // more detailed level that many times as far (BAR_CAR_DETAIL, for comparing; 1 = the game's own). Where an object
 // stops being drawn at all does not change. BAR_DBG_LOD=1 prints each model's levels once.
 //
+// The scenery (func_uvterra_rom_004076A8) asks the same way. There the simpler levels leave parts out: a curve's sign on
+// two legs is a floating board until one is close. BAR_SCENERY_DETAIL, rule X.
+//
 // `lod` is what the model answered, 0xFF = not drawn; the result replaces it. Rule R of scripts/fix-recompiled.sh.
-extern "C" int bar_object_detail(uint8_t *rdram, unsigned model, unsigned distance2Bits, int lod) {
 #if defined(__SWITCH__)
-    static const float kDetail = envScale("BAR_CAR_DETAIL", 4.0f, 64.0f);
-    const gpr m = (gpr)(int32_t)model;
-    const gpr levels = (gpr)MEM_W(0, m);
-    const int count = MEM_BU(4, m);
+namespace {
+void traceLevels(uint8_t *rdram, const char* what, unsigned model) {
     static const bool trace = std::getenv("BAR_DBG_LOD") != nullptr;
-    if (trace) {
-        static unsigned seen[64];
-        static int seenCount = 0;
-        bool known = seenCount == 64;
-        for (int i = 0; i < seenCount && !known; i++) known = seen[i] == model;
-        if (!known) {
-            seen[seenCount++] = model;
-            std::fprintf(stderr, "[lod] model %08X, %d levels up to:", model, count);
-            for (int i = 0; i < count; i++) {
-                std::fprintf(stderr, " %.0f (%d parts)", std::sqrt(asFloat((unsigned)MEM_W(i * 12 + 4, levels))), MEM_BU(i * 12 + 8, levels));
-            }
-            std::fprintf(stderr, "\n");
-        }
+    static unsigned seen[256];
+    static int seenCount = 0;
+    if (!trace || seenCount == 256) return;
+    for (int i = 0; i < seenCount; i++) {
+        if (seen[i] == model) return;
     }
-    if (lod <= 0 || lod >= count || kDetail == 1.0f) {
-        return lod;
+    seen[seenCount++] = model;
+    const gpr m = (gpr)(int32_t)model, levels = (gpr)MEM_W(0, m);
+    const int count = MEM_BU(4, m);
+    std::fprintf(stderr, "[lod] %s %08X, %d levels up to:", what, model, count);
+    for (int i = 0; i < count; i++) {
+        std::fprintf(stderr, " %.0f (%d parts)", std::sqrt(asFloat((unsigned)MEM_W(i * 12 + 4, levels))), MEM_BU(i * 12 + 8, levels));
     }
-    const float distance2 = asFloat(distance2Bits) / (kDetail * kDetail);
+    std::fprintf(stderr, "\n");
+}
+
+// The level for a distance that many times shorter.
+int nearerLevel(uint8_t *rdram, unsigned model, float distance2, int lod, float times) {
+    const gpr m = (gpr)(int32_t)model, levels = (gpr)MEM_W(0, m);
+    if (lod <= 0 || lod >= MEM_BU(4, m) || times == 1.0f) return lod;
+    distance2 /= times * times;
     for (int i = 0; i < lod; i++) {
-        if (distance2 <= asFloat((unsigned)MEM_W(i * 12 + 4, levels))) {
-            return i;
-        }
+        if (distance2 <= asFloat((unsigned)MEM_W(i * 12 + 4, levels))) return i;
     }
-#else
-    (void)rdram; (void)model; (void)distance2Bits;
-#endif
     return lod;
 }
+} // namespace
+
+extern "C" int bar_object_detail(uint8_t *rdram, unsigned model, unsigned distance2Bits, int lod) {
+    static const float kDetail = envScale("BAR_CAR_DETAIL", 4.0f, 64.0f);
+    traceLevels(rdram, "object", model);
+    return nearerLevel(rdram, model, asFloat(distance2Bits), lod, kDetail);
+}
+
+extern "C" int bar_scenery_detail(uint8_t *rdram, unsigned model, unsigned distance2Bits, int lod) {
+    static const float kDetail = envScale("BAR_SCENERY_DETAIL", 4.0f, 64.0f);
+    traceLevels(rdram, "scenery", model);
+    return nearerLevel(rdram, model, asFloat(distance2Bits), lod, kDetail);
+}
+#else
+extern "C" int bar_object_detail(uint8_t *, unsigned, unsigned, int lod) { return lod; }
+extern "C" int bar_scenery_detail(uint8_t *, unsigned, unsigned, int lod) { return lod; }
+#endif

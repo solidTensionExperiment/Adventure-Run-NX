@@ -33,6 +33,7 @@ bool state_picture_wanted();
 void take_state_picture(std::vector<uint32_t> pixels);
 // A state was loaded: the race that was kept is not on the screen any more. The other gives the picture of its slot.
 bool scene_was_replaced();
+bool state_picture_held();      // the question about saving after a race is on the screen
 bool take_loaded_picture();
 
 }
