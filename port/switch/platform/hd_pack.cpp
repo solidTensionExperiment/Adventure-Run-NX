@@ -1,4 +1,4 @@
-// platform/hd_pack.cpp - the HD textures: sdmc:/switch/BeetleAdventureRacing/hd_textures.bin, made by
+// platform/hd_pack.cpp - the HD textures: sdmc:/switch/adventurerunnx/hd_textures.bin, made by
 // scripts/make-hd-textures.py from your own ROM.
 //
 // GLideN64 has its own texture packs (GLideNHQ), and this replaces them: those are uncompressed, have no

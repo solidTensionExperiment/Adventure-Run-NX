@@ -1,8 +1,8 @@
-"""The two files of a release that the port's updater looks for (port/switch/platform/updater_switch.cpp).
+"""The files of a release: the two that the port's updater looks for (port/switch/platform/updater_switch.cpp), and the installer.
 
-    python scripts/make-update.py dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro <folder>
+    python scripts/make-update.py dist/switch/adventurerunnx/BeetleAdventureRacing.nro <folder> [dist/switch/AdventureRunNX-Installer.nro]
 
-Copies the .nro into the folder and writes update.txt beside it, with the version from the program itself. Both are attached to a
+Copies the .nro into the folder and writes update.txt beside it, with the version from the program itself. All are attached to a
 GitHub release whose tag is "v" and the version, for example v1.1.9; the one marked "Latest" is what the consoles find.
 """
 import hashlib
@@ -26,4 +26,8 @@ folder.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(nro, folder / "BeetleAdventureRacing.nro")
 text = f"adventure-run-nx 1\nversion={version}\nsize={len(data)}\nsha256={hashlib.sha256(data).hexdigest()}\n"
 (folder / "update.txt").write_bytes(text.encode())
+if len(sys.argv) > 3:       # for the first time: it has to carry this very .nro
+    installer = pathlib.Path(sys.argv[3]).read_bytes()
+    assert data in installer, "the installer has another version of the game in it: build it again"
+    (folder / "AdventureRunNX-Installer.nro").write_bytes(installer)
 print(text, end="")

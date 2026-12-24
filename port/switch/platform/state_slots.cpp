@@ -1,4 +1,4 @@
-// platform/state_slots.cpp - sdmc:/switch/BeetleAdventureRacing/states/slot<1-4>.sav: a header with what the menu
+// platform/state_slots.cpp - sdmc:/switch/adventurerunnx/states/slot<1-4>.sav: a header with what the menu
 // shows (where, when, a small picture), then the state itself (src/main/bar_savestate.cpp), packed with zlib.
 #include "state_slots.h"
 

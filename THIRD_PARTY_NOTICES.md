@@ -18,6 +18,8 @@ symbol/function data it derives from. Vendored dependencies retain their own lic
 | GLideN64 | Switch build only: renderer (OpenGL) | **GPL-2.0** per its `LICENSE` (see the Switch note below) | https://github.com/gonetz/GLideN64 |
 | DK64Recomp-NX | Switch build only: platform layer in `port/switch/platform/` adapted from it | **GPL-3.0** | https://github.com/Trinalord777/DK64Recomp-NX |
 | libnx | Switch build only: system library | **ISC** | https://github.com/switchbrew/libnx |
+| stb_truetype | Switch installer only: draws its text | **MIT / public domain** (end of `stb_truetype.h`) | https://github.com/nothings/stb |
+| libpng, zlib (devkitPro portlibs) | Switch build only: pictures, compression | **libpng-2.0 / Zlib** | http://www.libpng.org |
 | Mesa (devkitPro switch-mesa) | Switch build only: OpenGL driver | **MIT** | https://gitlab.freedesktop.org/mesa/mesa |
 
 ### Switch build: GLideN64's license

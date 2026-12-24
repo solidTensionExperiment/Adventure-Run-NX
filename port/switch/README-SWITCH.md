@@ -27,8 +27,14 @@ text after a championship's save and brings the shaders that made Inferno Isle's
 
 ## Install
 
-1. Copy the folder `dist/switch/BeetleAdventureRacing/` to the SD card's `switch/` folder, so that
-   the card holds `sdmc:/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro`.
+Up to 1.1.9 the folder was `switch/BeetleAdventureRacing/`. The game renames it at its first start, with everything in it.
+
+**The easy way:** copy `AdventureRunNX-Installer.nro` to the card's `switch/` folder and your ROM anywhere on the card, and start the installer
+from hbmenu (the Album's will do). It asks where the ROM is, then copies the game and the ROM, makes the list of shaders from the ROM, and
+puts an icon on the HOME menu. The icon needs sigpatches. By hand:
+
+1. Copy the folder `dist/switch/adventurerunnx/` to the SD card's `switch/` folder, so that
+   the card holds `sdmc:/switch/adventurerunnx/BeetleAdventureRacing.nro`.
 2. Copy your ROM into the same folder. Any file name works.
 3. Start hbmenu **through a game, holding R while you launch it** (title takeover). Started from the
    Album, homebrew gets far less memory; that has not been tried, and `bar.log` says when it happens.
@@ -42,10 +48,8 @@ The first start checks the ROM and keeps a byteswapped copy as `bar.n64.us.z64`;
 original file can be deleted. The first races stutter while GLideN64 compiles its shaders; they are
 saved to `shaders/` and loaded at the next start.
 
-A list of the shaders the game uses is made ahead of time (`dist/switch/BeetleAdventureRacing/shaders/`
-holds it when the release is built that way): copy that `shaders/` folder together with the `.nro`, and
-the stutter at the first races goes away. The game then takes a little longer to start, because it
-compiles all of them first. Without it, the game builds the list itself as you play.
+The installer makes the list of the shaders the game uses from your ROM, and the stutter at the first races goes away. The game then takes a little
+longer to start, because it compiles all of them first. Without it, the game builds the list itself as you play.
 
 ## Controls
 
@@ -226,7 +230,7 @@ It takes about 120 MB of memory: start the game from a title (hold R while openi
 `hd_textures=0` or removing the file brings the original textures back. The `hires_texture/` folder and `cache/` of
 0.5.0 to 0.5.6 are no longer read and can be deleted.
 
-## Files in `sdmc:/switch/BeetleAdventureRacing/`
+## Files in `sdmc:/switch/adventurerunnx/`
 
 | File | |
 |---|---|
@@ -280,7 +284,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-switch.ps1
 
 Linux, WSL or devkitPro's MSYS2 shell: `scripts/build-switch.sh`.
 
-The result is `dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro`; keep
+The result is `dist/switch/adventurerunnx/BeetleAdventureRacing.nro`; keep
 `build/switch/BeetleAdventureRacing.elf` from the same build to resolve crash offsets. Never put the
 ROM or anything extracted from it into the repository or a release.
 

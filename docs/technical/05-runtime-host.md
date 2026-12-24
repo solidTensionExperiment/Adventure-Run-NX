@@ -38,7 +38,7 @@ the vendored headers rather than against a tutorial.
    the drawable stays in physical pixels, a 1.25× disagreement between where a button draws and
    where a click lands.
 3. Resolve the config directory (`%LOCALAPPDATA%\...` on Windows, `~/.config/...` on Linux, or the
-   exe directory when a `portable.txt` is present; always `sdmc:/switch/BeetleAdventureRacing` in
+   exe directory when a `portable.txt` is present; always `sdmc:/switch/adventurerunnx` in
    the Switch build, whose host lives in `port/switch/` and is described in
    `port/switch/PORT-NOTES.md`).
 4. Load `graphics.json` and `input.json` and push them into the runtime — **before** `recomp::start()`,

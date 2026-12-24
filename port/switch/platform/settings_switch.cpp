@@ -1,4 +1,4 @@
-// platform/settings_switch.cpp - sdmc:/switch/BeetleAdventureRacing/settings.ini.
+// platform/settings_switch.cpp - sdmc:/switch/adventurerunnx/settings.ini.
 //
 // A plain key=value file. Missing keys keep their defaults (platform.h), unknown keys are ignored,
 // and the file is rewritten with every key on each start, so new options show up in it - and when the

@@ -88,7 +88,7 @@ extern "C" void bar_hosttest_rom_textures(uint8_t* rdram, uint8_t* dmem) {
     done = true;
     g_rdram = rdram;
     Bytes rom;
-    if (std::FILE* f = std::fopen("sdmc:/switch/BeetleAdventureRacing/bar.n64.us.z64", "rb")) {
+    if (std::FILE* f = std::fopen("sdmc:/switch/adventurerunnx/bar.n64.us.z64", "rb")) {
         std::fseek(f, 0, SEEK_END);
         rom.resize(std::ftell(f));
         std::fseek(f, 0, SEEK_SET);

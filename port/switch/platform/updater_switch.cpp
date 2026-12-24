@@ -30,6 +30,7 @@
 #include <vector>
 
 #include <sys/stat.h>
+#include <strings.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
@@ -306,6 +307,55 @@ void bar::nx::update_settle() {
     if (g_moving.try_lock_for(std::chrono::seconds(3))) g_moving.unlock();
 }
 const std::string& bar::nx::update_program() { return g_program; }
+
+// ---- The folder of 1.1.9 and before -------------------------------------------------------------
+const char* bar::nx::adopt_old_data_dir(const char* program, std::string& note) {
+    namespace fs = std::filesystem;
+    static const std::string kOld = "sdmc:/switch/BeetleAdventureRacing";
+    static std::string moved;
+#if defined(BAR_HOSTTEST)
+    program = std::getenv("BAR_HOSTTEST_NRO");
+#endif
+    std::error_code ec;
+    if (!fs::is_directory(kOld, ec)) return program;
+    const fs::path now = data_dir();
+    if (!fs::exists(now, ec)) {
+        fs::rename(kOld, now, ec);
+        if (ec) {      // everything stays usable where it is, and the next start tries again
+            data_dir_ref() = kOld;
+            note = kOld + " cannot be renamed (" + ec.message() + "), using it as it is";
+            return program;
+        }
+        note = kOld + " is now " + now.string();
+    } else {
+        // Both are there: the new program was copied by hand. What the new folder does not have yet moves over.
+        std::vector<fs::path> entries;
+        for (const auto& entry : fs::directory_iterator(kOld, ec)) entries.push_back(entry.path());
+        int count = 0;
+        for (const fs::path& from : entries) {
+            const fs::path to = now / from.filename();
+            if (fs::exists(to, ec)) continue;
+            fs::rename(from, to, ec);
+            if (!ec) count++;
+        }
+        fs::remove(kOld, ec);       // only when nothing is left in it
+        if (count > 0) note = std::to_string(count) + " files and folders moved from " + kOld + " to " + now.string();
+    }
+    // The program may have moved with the rest: the updater and the restart need to know where it is.
+    if (program != nullptr && strncasecmp(program, (kOld + "/").c_str(), kOld.size() + 1) == 0 && !fs::exists(program, ec)) {
+        const std::string there = now.string() + (program + kOld.size());
+        if (fs::exists(there, ec)) {
+            moved = there;
+            program = moved.c_str();
+#if defined(BAR_HOSTTEST)
+            setenv("BAR_HOSTTEST_NRO", program, 1);
+#else
+            chdir(now.c_str());
+#endif
+        }
+    }
+    return program;
+}
 
 // src/main/bar_menus.cpp, on the game's thread.
 extern "C" int bar_nx_update_state() { return g_state.load(); }

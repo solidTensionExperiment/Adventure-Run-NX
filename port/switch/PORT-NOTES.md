@@ -1463,3 +1463,41 @@ edited without a platform guard (one sampler instead of eighteen, texture arrays
 16), which would have broken the PC renderer; those edits are reverted. The whole attempt, including
 its working notes and a diff of every tracked file it changed, is kept outside the repository in
 `switch-port-rt64-deko3d-v11-v30.zip`.
+
+## The data folder is `adventurerunnx` (1.1.10)
+
+The folder on the card no longer carries the game's name. `adopt_old_data_dir` (updater_switch.cpp) runs before
+anything opens a file: it renames `switch/BeetleAdventureRacing`, or moves over what the new folder lacks. An update
+from 1.1.8 or 1.1.9 replaces the .nro in the old folder and starts it from there, so the program moves too and the
+updater gets its new path. The .nro keeps its name: released versions download it under that name.
+
+## The installer, and the icon on the HOME menu (1.1.10)
+
+`port/switch/installer/` builds `AdventureRunNX-Installer.nro`: one file, with the game's `.nro` in it, that a player runs once.
+It asks for the ROM (a file browser on the card), then does four things: the game's `.nro` (not over a newer one), the ROM as
+`bar.n64.us.z64` (the name and byte order the game keeps its own copy in), the list of shaders, the icon. The game's `.nro`
+stays a release file of its own, because the updater looks for it.
+
+**The list of shaders comes from the ROM** (`shader_list.cpp`). A key of GLideN64's storage is the 56 bits of operands of
+`G_SETCOMBINE` and one byte of flags (`CombinerKey.cpp`). Measured on the USA ROM: each of the 1,432 UVTX textures has exactly
+one `G_SETCOMBINE` in its display list, 101 different ones. Of the 93 keys of the console's own file (2026-12-24), 83 come from a
+texture (75 drawn as triangles, 8 as rectangles) and 10 do not: 8 that the program sets by itself, and GLideN64's own two for copy and fill
+mode. The file made from the ROM is byte for byte the console's. The other 21 combiners of the ROM were seen in no run that played the
+game, only in the host test that draws every texture once; at 0.19 s a key they would add 4 s to every start, so they are left out.
+
+**The icon is a title of its own** (`0541525F4E580000`), not a copy of the game: its program (`launcher/`) maps
+`sdmc:/switch/adventurerunnx/BeetleAdventureRacing.nro` into its process, as the homebrew loader does, so an update of the `.nro` needs
+nothing else, and the game has an application's memory. The build makes the title's two files but for the header's encryption; the
+console does that with a key its security chip derives, tried first on a file of the system's own, so no key file is asked for. The
+files' first signature cannot be valid: the console needs sigpatches, as for any forwarder.
+
+What was tested, 2026-12-24:
+
+* `check_host_test.py` (PC): the three byte orders of the ROM, a second run, every hash, size and signature of the title's files, read
+  back by another implementation, and pictures of all pages in five languages.
+* Ryujinx 1.1.1403: the launcher started a test build of the installer (applet type 0, 3.2 GB of heap), which copied the game and the
+  ROM, wrote the same 93 keys and asked for the game as the next program; the game started and accepted the ROM. It then
+  stopped in `sysclk_client.cpp`: `smUnregisterService` is broken in that emulator.
+* That run found a fault: `svcUnmapProcessCodeMemory` over the whole program fails (InvalidCurrentMemory), since its parts have different
+  permissions. The restart after an update would have ended in an error. Each part is unmapped by itself now.
+* On a console (2026-12-24): the whole installation, with the icon (`title_install.cpp`: spl, ncm, ns), which no emulator run could reach. It worked.

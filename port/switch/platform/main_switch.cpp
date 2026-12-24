@@ -6,7 +6,7 @@
 //   * rendering goes through GLideN64 on OpenGL (platform/render_gliden64.cpp),
 //   * input, audio, the Controller Pak store, settings and the CPU clock come from platform/.
 //
-// Everything on the SD card lives in sdmc:/switch/BeetleAdventureRacing/ (bar::nx::data_dir()).
+// Everything on the SD card lives in sdmc:/switch/adventurerunnx/ (bar::nx::data_dir()).
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -218,7 +218,7 @@ namespace {
         std::string message =
             "Beetle Adventure Racing ROM not found.\n\n"
             "Copy your own dump of the USA cartridge (.z64, .n64 or .v64) to\n"
-            "sdmc:/switch/BeetleAdventureRacing/ and start the game again.";
+            "sdmc:/switch/adventurerunnx/ and start the game again.";
         if (!rejected.empty()) {
             message += "\n" + rejected;
         }
@@ -434,6 +434,9 @@ void bar::nx::mark_vi_ticked() {
 }
 
 int main(int argc, char** argv) {
+    // First of all: the settings are read from the data folder right below.
+    std::string moved;
+    const char* const program = bar::nx::adopt_old_data_dir(argc > 0 ? argv[0] : nullptr, moved);
     // Before init_logging(): without a ROM the notice is drawn by libnx's console, which reads stdout.
     // With one it stays up while everything below loads, and only the game's start waits for its button.
     bar::nx::load_language();
@@ -442,6 +445,7 @@ int main(int argc, char** argv) {
     }
     init_logging();
     std::set_terminate(on_terminate);
+    if (!moved.empty()) std::printf("[bar-nx] data folder: %s\n", moved.c_str());
     std::printf("[bar-nx] Adventure Run NX %s, applet type %d (%llu ms)\n", kVersion.c_str(),
                 static_cast<int>(appletGetAppletType()), ms_since_boot());
     if (appletGetAppletType() != AppletType_Application && appletGetAppletType() != AppletType_SystemApplication) {
@@ -481,7 +485,7 @@ int main(int argc, char** argv) {
     }
     step("ROM ready");
 
-    bar::nx::update_look(argc > 0 ? argv[0] : nullptr);
+    bar::nx::update_look(program);
     bar::nx::clocks_start();
     appletHook(&g_applet_hook, on_applet_hook, nullptr);
     std::printf("[bar-nx] operation mode: %s\n",

@@ -1,6 +1,6 @@
 // platform/crash_switch.c - libnx user exception handler.
 //
-// On a crash, writes the faulting context to the log (sdmc:/switch/BeetleAdventureRacing/bar.log, or
+// On a crash, writes the faulting context to the log (sdmc:/switch/adventurerunnx/bar.log, or
 // nxlink) as offsets from the start of the executable, which are ELF addresses:
 //   aarch64-none-elf-addr2line -fCe BeetleAdventureRacing.elf <offset>
 // The build keeps frame pointers, so the frame list below is a usable backtrace.

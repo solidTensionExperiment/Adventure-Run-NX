@@ -5,6 +5,9 @@
 
 namespace bar::nx {
 
+// Up to 1.1.9 the data folder had another name. Moves it to data_dir(); before anything opens a file there. Returns where
+// `program` is afterwards, and says in `note` what was done, for the log.
+const char* adopt_old_data_dir(const char* program, std::string& note);
 // Looks for one on a thread of its own, once; `program` is argv[0]. Nothing comes of it without a network, without a newer
 // version, or with one the player does not want to hear of.
 void update_look(const char* program);

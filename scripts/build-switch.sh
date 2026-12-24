@@ -7,13 +7,13 @@
 # switch-mesa switch-libdrm_nouveau), CMake >= 3.24, Ninja, git, and RecompiledFuncs/ generated as for the PC
 # build (BUILDING.md: N64Recomp + scripts/fix-recompiled.sh).
 #
-# Output: dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro
-# Copy the BeetleAdventureRacing folder to sdmc:/switch/ and put your own USA ROM in it.
+# Output: dist/switch/adventurerunnx/BeetleAdventureRacing.nro and dist/switch/AdventureRunNX-Installer.nro (needs Python 3)
+# Copy the adventurerunnx folder to sdmc:/switch/ and put your own USA ROM in it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${BAR_SWITCH_BUILD_DIR:-$ROOT/build/switch}"
-DIST="$ROOT/dist/switch/BeetleAdventureRacing"
+DIST="$ROOT/dist/switch/adventurerunnx"
 GLIDEN64_URL="https://github.com/gonetz/GLideN64.git"
 GLIDEN64_REV="41c7ba273a6c9afb43c0574cf3cf5d139182d070"
 export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
@@ -49,6 +49,18 @@ cmake --build "$BUILD" -j "$JOBS"
 
 mkdir -p "$DIST"
 cp "$BUILD/BeetleAdventureRacing.nro" "$DIST/"
+
+# The installer for the first time, with that .nro inside (port/switch/installer/).
+INSTALLER="${BAR_INSTALLER_BUILD_DIR:-$ROOT/build/installer}"
+if [ ! -f "$INSTALLER/build.ninja" ]; then
+    cmake -S "$ROOT/port/switch/installer" -B "$INSTALLER" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+        -DGAME_NRO="$BUILD/BeetleAdventureRacing.nro"
+fi
+cmake --build "$INSTALLER" -j "$JOBS"
+cp "$INSTALLER/AdventureRunNX-Installer.nro" "$ROOT/dist/switch/"
 echo
 echo "Built $DIST/BeetleAdventureRacing.nro"
-echo "Copy the BeetleAdventureRacing folder to sdmc:/switch/ and add your USA ROM (.z64/.n64/.v64) to it."
+echo "and $ROOT/dist/switch/AdventureRunNX-Installer.nro, which sets everything up on the console."
+echo "Copy the adventurerunnx folder to sdmc:/switch/ and add your USA ROM (.z64/.n64/.v64) to it."

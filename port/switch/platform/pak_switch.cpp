@@ -4,7 +4,7 @@
 //
 // BAR saves only to a Controller Pak (osPfs*); with no pak it opens on "No Controller Pak present"
 // and never saves. Port 1 therefore always holds one, stored as
-// sdmc:/switch/BeetleAdventureRacing/mempak_p0.pak - the same 32 KiB image format as the PC port's
+// sdmc:/switch/adventurerunnx/mempak_p0.pak - the same 32 KiB image format as the PC port's
 // mempak_p0.pak, so saves can be copied between the two. The store below is the PC port's
 // (src/main/bar_input.cpp) without the SDL controller code around it.
 #include <array>

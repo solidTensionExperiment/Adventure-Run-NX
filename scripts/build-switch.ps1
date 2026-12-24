@@ -10,7 +10,7 @@
 # switch-mesa (with switch-libdrm_nouveau) installed, git, and RecompiledFuncs/ generated as for the PC build
 # (BUILDING.md: N64Recomp + scripts/fix-recompiled.sh).
 #
-# Output: dist\switch\BeetleAdventureRacing\BeetleAdventureRacing.nro
+# Output: dist\switch\adventurerunnx\BeetleAdventureRacing.nro and dist\switch\AdventureRunNX-Installer.nro (needs Python 3)
 
 param(
     [switch]$Clean,
@@ -20,7 +20,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Build = Join-Path $Root 'build\switch'
-$Dist = Join-Path $Root 'dist\switch\BeetleAdventureRacing'
+$Installer = Join-Path $Root 'build\installer'
+$Dist = Join-Path $Root 'dist\switch\adventurerunnx'
 $GlideN64 = Join-Path $Root 'lib\GLideN64'
 $GlideN64Rev = '41c7ba273a6c9afb43c0574cf3cf5d139182d070'
 $Patch = Join-Path $Root 'port\switch\patches\gliden64-switch.patch'
@@ -78,6 +79,8 @@ if ($LASTEXITCODE -eq 0) {
 $env:DEVKITPRO = '/opt/devkitpro'
 $env:PATH = "$Msys;" + (Join-Path $Dkp 'devkitA64\bin') + ';' + (Join-Path $Dkp 'tools\bin') + ';' + $env:PATH
 $cmake = Join-Path $Msys 'cmake.exe'
+# The compiler needs a folder for its temporary files under a name that MSYS2 passes on.
+$env:TMP = $env:TEMP = $env:TMPDIR = [IO.Path]::GetTempPath().TrimEnd('\')
 
 if ($Clean -and (Test-Path $Build)) {
     Remove-Item -Recurse -Force $Build
@@ -91,12 +94,22 @@ try {
     if ($Jobs -le 0) { $Jobs = [Environment]::ProcessorCount }
     & $cmake --build build/switch -j $Jobs
     if ($LASTEXITCODE -ne 0) { Stop-Build 'Build failed.' }
+
+    # The installer for the first time, with that .nro inside (port\switch\installer).
+    if (-not (Test-Path (Join-Path $Installer 'build.ninja'))) {
+        & $cmake -S port/switch/installer -B build/installer -G Ninja '-DCMAKE_BUILD_TYPE=Release' '-DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake'
+        if ($LASTEXITCODE -ne 0) { Stop-Build 'CMake configuration of the installer failed.' }
+    }
+    & $cmake --build build/installer -j $Jobs
+    if ($LASTEXITCODE -ne 0) { Stop-Build 'Build of the installer failed.' }
 } finally {
     Pop-Location
 }
 
 New-Item -ItemType Directory -Force -Path $Dist -ErrorAction Stop | Out-Null
 Copy-Item (Join-Path $Build 'BeetleAdventureRacing.nro') $Dist -Force -ErrorAction Stop
+Copy-Item (Join-Path $Installer 'AdventureRunNX-Installer.nro') (Split-Path $Dist) -Force -ErrorAction Stop
 Write-Host ''
 Write-Host "Built $Dist\BeetleAdventureRacing.nro" -ForegroundColor Green
-Write-Host 'Copy the BeetleAdventureRacing folder to sdmc:/switch/ and add your USA ROM (.z64/.n64/.v64) to it.'
+Write-Host "and $(Split-Path $Dist)\AdventureRunNX-Installer.nro, which sets everything up on the console." -ForegroundColor Green
+Write-Host 'By hand: copy the adventurerunnx folder to sdmc:/switch/ and add your USA ROM (.z64/.n64/.v64) to it.'

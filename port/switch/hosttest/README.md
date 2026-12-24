@@ -33,12 +33,12 @@ the Switch build before 2026-12 did, to measure what that flag changes.
 
 ## Run
 
-The game's data folder is `sdmc:/switch/BeetleAdventureRacing`, relative to the working directory,
+The game's data folder is `sdmc:/switch/adventurerunnx`, relative to the working directory,
 so run it from a scratch folder that holds a ROM there:
 
 ```sh
-mkdir -p ~/bar-run/sdmc:/switch/BeetleAdventureRacing ~/bar-run/frames
-cp /path/to/your/rom.z64 ~/bar-run/sdmc:/switch/BeetleAdventureRacing/
+mkdir -p ~/bar-run/sdmc:/switch/adventurerunnx ~/bar-run/frames
+cp /path/to/your/rom.z64 ~/bar-run/sdmc:/switch/adventurerunnx/
 cd ~/bar-run
 BAR_HOSTTEST_SECONDS=130 BAR_HOSTTEST_FRAMES=$PWD/frames \
 BAR_HOSTTEST_INPUT="6:0.5:A,26:0.35:PLUS,50:0.35:A,55:0.35:A,60:0.35:A,65:0.35:A,70:0.35:A,75:0.35:A,80:0.35:A,84:0.35:A,100:40:ZR" \
@@ -59,7 +59,7 @@ the frames rather than trusting the seconds.
 | `BAR_HOSTTEST_PADS` | which controllers there are, a letter for each port: `H` handheld (port 1), `P` Pro Controller, `N` the N64 one, `-` none; unset, `H`. In `BAR_HOSTTEST_INPUT` an item that starts with `2@` is controller 2's; the N64 one also has `CUP CDOWN CLEFT CRIGHT` |
 | `BAR_HOSTTEST_ROUTE` | walks the menus by what they show instead of by the clock: `<page>:<BUTTONS>[*<times>],...`, explained at `route_buttons()` in `libnx_host.cpp`; bar.log has each page as `[hosttest] page` and `screen`. To Coventry Cove: `s2:PLUS*9,1F770:PLUS*9,1F808:A,A:A,3:A,8:A,1:A,5:A,6:A,E:A` |
 | `BAR_HOSTTEST_KEYS` | `<KEY>[*<seconds held>][~<seconds after>] ...`, `.` for none: pressed one after the other once the route is through (and `BAR_HOSTTEST_KEYS_AT` seconds have gone by). A picture after each, `key_<nn>.ppm`, goes to `BAR_HOSTTEST_FRAMES`; the run ends with the last. Independent of how fast the machine is. A `-` before a key: no picture after it |
-| `BAR_HOSTTEST_NRO` | `sdmc:/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro`: the file that stands for the program, so the updater looks for a newer one; it is replaced for good. Unset, it does not look |
+| `BAR_HOSTTEST_NRO` | `sdmc:/switch/adventurerunnx/BeetleAdventureRacing.nro`: the file that stands for the program, so the updater looks for a newer one; it is replaced for good. Unset, it does not look |
 | `BAR_HOSTTEST_UPDATE_URL`, `BAR_HOSTTEST_UPDATE_CA` | where the releases are in place of GitHub (`https://localhost:<port>/`), and the authority of that server's certificate. `update_server.py` is such a server, with faults to choose from |
 | `BAR_HOSTTEST_NETWORK`, `BAR_HOSTTEST_CARD`, `BAR_HOSTTEST_HANGING_THREAD` | a console without a network, a card that is full or fails, a restart that cannot be made: `network_host.cpp` |
 | `BAR_HOSTTEST_RESOLUTION` | `seconds:factor`, changes the resolution that long into the run (a slow host gets to the scene at `1`) |
@@ -108,7 +108,7 @@ the frames rather than trusting the seconds.
 The run folder's `settings.ini` takes the port's own keys and `gliden64.<Option>=<n>` lines, so
 GLideN64 options can be compared without a build. Start it with `settings_version=2`: without that
 line the port treats the file as written by a build before 0.5.0 and ignores its `widescreen` key. A texture dump is `gliden64.txDump=1`; it lands in
-`sdmc:/switch/BeetleAdventureRacing/texture_dump/` under the run folder. Measuring GPU cost here is
+`sdmc:/switch/adventurerunnx/texture_dump/` under the run folder. Measuring GPU cost here is
 limited: llvmpipe renders on the CPU, so its times say where pixels cost, not what the Switch's GPU
 spends.
 

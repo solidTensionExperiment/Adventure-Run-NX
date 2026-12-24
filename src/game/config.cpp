@@ -83,7 +83,7 @@ void migrate_legacy_config_directory(const fs::path& new_dir) {
 fs::path compute_app_config_directory() {
 #if defined(__SWITCH__)
     // The Switch build keeps everything in one folder on the SD card (port/switch/platform/platform.h).
-    return fs::path("sdmc:/switch/BeetleAdventureRacing");
+    return fs::path("sdmc:/switch/adventurerunnx");
 #endif
     std::error_code ec;
     const fs::path exe_dir = executable_dir();

@@ -14,6 +14,7 @@ It is not an emulator.
 * Races, the flight over the track, results, replays and the intro in 16:9, with the HUD at the screen's edges
 * Four resolutions, from the N64's 320x240 up to 1280x960, and 30, 45 or 60 frames per second, changed while playing and kept apart for the dock and handheld mode
 * Anti-aliasing, and a longer view than the original's
+* Automatic overclock in handheld mode: the clocks rise only when the game needs it, which saves battery
 * Optional HD textures (4x), which you make on a PC from your own ROM
 * Joy-Cons, Pro Controller, Nintendo's N64 controller and up to four players, three custom profiles with free button mapping, steering by
   tilting the controller with its own settings for each profile, and the right stick to look around or as four more buttons
@@ -25,16 +26,138 @@ It is not an emulator.
 * A menu over the game as well, with − and + held for two seconds
 * Saves in the same Controller Pak format as the PC port
 
-**Status, version 1.1.9:** playable. 0.5.7 was raced on a console in handheld mode at 30 frames/s with rare hitches, and 0.5.8 and 0.5.9 were played there too.
-0.6.0 runs on a console too. So does 0.6.1. 0.7.0 adds save states, five screen shaders and clearer fences in the HD textures; 1.0 adds a choice between 16:9 and the original 4:3, and mends loading a Beetle Battle's state after a restart; 1.1 puts the port's options, rumble and save states into the game's own menus and leaves the screen shaders out; 1.1.1 adds Portuguese (Brazil), raises and lowers the clocks by itself in handheld mode, and brings the shaders back as a beta; 1.1.2 shows a picture of the game and tips about the port while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, mends a flash in the menus with a shader on and has a PVM Monitor shader in place of Scanlines; 1.1.4 has three custom control profiles, steering by gyro with its own settings for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes; 1.1.5 has brightness and contrast for the game's picture, three strengths of anti-aliasing and *Medium* as handheld mode's first resolution; 1.1.6 mends the gaps in the music when the menus change in Portuguese; 1.1.7 has new tips while it loads, in German and French too; 1.1.8 finds newer versions by itself and installs them when you say so; 1.1.9 speaks Spanish, and German and French stay chosen for the next start. The versions from 1.0 on were checked on Linux with the port's host test, not everything also on a console.
+**Status, version 1.1.10:** fully playable, with the features listed above, including save states, customizable controls, gyro steering, multiple video options and five languages. The current version has been verified on a console.
+
+## Playing
+
+You need a Switch running Atmosphère and your own dump of the **USA** cartridge (`.z64`, `.n64` or `.v64`); other regions and
+revisions are rejected.
+
+Each release has two files to choose from:
+
+| File | For |
+|---|---|
+| `AdventureRunNX-Installer.nro` | **the first installation: use this one** |
+| `BeetleAdventureRacing.nro` | updates only, for a game that is already installed |
+
+You rarely need the second one yourself: when the console is online, the game says at start that there is a new version and installs it if you
+choose so ([Updates](#updates)). (`update.txt` is for the game's updater.)
+
+### First installation
+
+1. Download `AdventureRunNX-Installer.nro` from the [latest release](https://github.com/solidTensionExperiment/Adventure-Run-NX/releases/latest)
+   and put it in the SD card's `switch/` folder. Put your ROM anywhere on the card.
+2. Open hbmenu and start *Adventure Run NX Installer*. It asks where your ROM is and does the rest: it copies the game and the ROM to
+   `sdmc:/switch/adventurerunnx/`, makes the shaders from your ROM, and puts an icon on the HOME menu.
+3. Start *Adventure Run NX* from that icon. You can delete the installer.
+
+The icon needs sigpatches on the console. Without them, start hbmenu **through a game, holding R while you launch it**, not from the Album,
+and pick *Adventure Run NX* there.
+
+**Without the installer:** put `BeetleAdventureRacing.nro` and your ROM (any file name) in `sdmc:/switch/adventurerunnx/` and start it from hbmenu
+in the same way. There is no icon then, and the game stutters at first while it makes its shaders.
+
+Coming from 1.1.9 or older, the game renames its old folder at the first start, with the ROM, saves, settings and HD
+textures in it.
+
+### Controls
+
+| Button | In a race (*Standard* profile) |
+|---|---|
+| ZR / ZL | gas / brake |
+| Y / B | shift up / shift down |
+| Left stick | steer |
+| Right stick | look around; pressed (R3): mirror |
+| X | camera |
+| A | hand brake |
+| L or R | horn |
+| + / − | pause / abort |
+| − and + held 2 s | the port's menu (N64 controller: Z or ZR and Start) |
+
+* **Custom profiles and gyro:** *Options > Controller*, then the player. **Y** switches gyro steering on or off for the profile shown.
+* **Video:** *Options > Video > More Options* has resolution, frame rate, 16:9 or 4:3, anti-aliasing, brightness, contrast, HD textures,
+  shaders (beta, can cause glitches) and Auto Overclock. Dock and handheld mode keep their own values. If races run slowly, try *Medium*.
+* **Save states:** four slots, under *Load State* in the main menu and in the pause menu. They do not replace the game's own save.
+
+### Updates
+
+When the console is online, the game says at start if there is a newer version, and downloads nothing until you choose *Update Now*.
+The previous version stays as `BeetleAdventureRacing.nro.bak`. Saves and settings are not touched. `update_check=0` turns this off.
+
+If the console is never online, download `BeetleAdventureRacing.nro` from the latest release and put it over the one in `sdmc:/switch/adventurerunnx/`.
+
+### Settings and saves
+
+Everything is in `sdmc:/switch/adventurerunnx/`: `settings.ini` (written at every start with each key explained),
+`mempak_p0.pak` (the save, the same format as the PC port's) and `states/` (the save states).
+
+### HD textures (optional)
+
+They are made on a PC from your own ROM and must not be shared. You need Python 3 with numpy and Pillow, a GPU with Vulkan,
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0), and Linux or WSL for the first step.
+
+1. Write the ROM's textures to a folder with the [host test](port/switch/hosttest/README.md) (last section).
+2. `python scripts/make-hd-textures.py <rom.z64> <that folder> <realesrgan folder> <work folder> hd_textures.bin`
+3. Copy `hd_textures.bin` (about 118 MB) into the game folder.
+
+### When something goes wrong
+
+Send `bar.log` **and** `bar.prev.log` from the game folder with your report; after a crash, the crashed run's log is `bar.prev.log`.
+If the picture disappears while the game goes on, delete `shaders/` once.
+
+## Limitations
+
+* **Stutters at first, without the installer.** The game stutters while it builds its shaders, the first time each effect appears on screen.
+  The shaders are saved, so after that the same stutter does not happen again. The installer makes the list of them from your ROM
+  beforehand; an effect that is not in it can still cause one stutter. Each start builds the ones in the list, which adds some
+  seconds to the loading screen.
+
+## Building
+
+You need:
+
+* Your ROM (USA), SHA-1 `e5ab4d226c08d22f68a2edcc48870203e67454b8`
+* [devkitPro](https://devkitpro.org) with `switch-dev`, `switch-sdl2`, `switch-mesa` and `switch-libdrm_nouveau`; on Windows also
+  `cmake` and `ninja` in its MSYS2
+* git, CMake, Ninja, Python 3 and a C++20 compiler for the PC
+* Linux or WSL for step 2
+
+Steps 1 to 3 are needed once.
+
+**1. Build the recompiler** (Windows: `scripts\setup.ps1`):
+
+```sh
+bash scripts/setup.sh
+```
+
+**2. Make the game's ELF.** Set up [BeetleDecomp](https://github.com/bryankruman/BeetleDecomp) (commit `812bb7c`) as its README says,
+run `make extract`, `make` and `make recomp` there, then here:
+
+```sh
+DECOMP_DIR=/path/to/BeetleDecomp bash scripts/fetch-elf.sh
+```
+
+**3. Recompile:**
+
+```sh
+bash scripts/recomp-switch.sh /path/to/your-rom.z64
+```
+
+**4. Build the `.nro`** (Linux, WSL or MSYS2: `bash scripts/build-switch.sh`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-switch.ps1
+```
+
+The results are `dist/switch/adventurerunnx/BeetleAdventureRacing.nro` and `dist/switch/AdventureRunNX-Installer.nro`. Never commit the ROM, the ELF, `RecompiledFuncs/`,
+`hd_textures.bin` or anything else made from the game.
 
 ## Documentation
 
 | | |
 |---|---|
-| [Playing](port/switch/README-SWITCH.md) | installation, controls, settings, HD textures, what to do when something goes wrong |
-| [Building](BUILDING.md) | from your ROM to the `.nro` |
-| [Engineering notes](port/switch/PORT-NOTES.md) | how the port works, version by version, with the measurements |
+| [Changelog](CHANGELOG.md) | what each version changed |
+| [Engineering notes](port/switch/PORT-NOTES.md) | how the port works, with the measurements |
 | [Host test](port/switch/hosttest/README.md) | runs the same code on Linux without a console |
 | [Technical reference](docs/technical/README.md) | the game, its engine, the recompilation and the runtime |
 

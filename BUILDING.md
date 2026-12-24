@@ -7,7 +7,7 @@ From your ROM to `BeetleAdventureRacing.nro`. Steps 1 to 3 are needed once.
 * Your own dump of *Beetle Adventure Racing!* (USA), SHA-1 `e5ab4d226c08d22f68a2edcc48870203e67454b8`
 * [devkitPro](https://devkitpro.org) with `switch-dev`, `switch-sdl2`, `switch-mesa` and `switch-libdrm_nouveau`; on Windows also
   `cmake` and `ninja` in its MSYS2 (`pacman -S cmake ninja`)
-* git, CMake, Ninja and a C++20 compiler for the PC, for the recompiler itself
+* git, CMake, Ninja and a C++20 compiler for the PC, for the recompiler itself; Python 3 for the installer
 * Linux or WSL for step 2
 
 ## 1. The recompiler
@@ -45,7 +45,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-switch.ps1
 
 On Linux, WSL or in devkitPro's MSYS2 shell: `bash scripts/build-switch.sh`. The script fetches GLideN64 at the pinned
 revision into `lib/GLideN64/`, applies `port/switch/patches/gliden64-switch.patch` and builds
-`dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro`.
+`dist/switch/adventurerunnx/BeetleAdventureRacing.nro`. Then it builds the installer with that file inside
+(`port/switch/installer/`), `dist/switch/AdventureRunNX-Installer.nro`.
 
 Copy that folder to the SD card's `switch/` folder with your ROM in it; [README-SWITCH.md](port/switch/README-SWITCH.md) goes on from
 there, with the optional HD textures too.
@@ -64,7 +65,8 @@ It is not in this repository: see
 From 1.1.8 on the game looks at this repository's latest release. For a new version:
 
 1. Raise the version in `port/switch/platform/platform.h` (`kPortVersion`) and `port/switch/CMakeLists.txt` (`nx_generate_nacp`), both the same, three numbers, and build.
-2. `python scripts/make-update.py dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro <folder>` writes the two files of the release into the folder.
-3. Make a release with the tag `v<version>`, for example `v1.1.9`, attach both files under the names they have, and publish it as the latest release.
+2. `python scripts/make-update.py dist/switch/adventurerunnx/BeetleAdventureRacing.nro <folder> dist/switch/AdventureRunNX-Installer.nro` writes the three files of the release into the folder.
+3. Make a release with the tag `v<version>`, for example `v1.1.9`, attach the three files under the names they have, and publish it as the latest release.
+   `BeetleAdventureRacing.nro` and `update.txt` are for the updater; `AdventureRunNX-Installer.nro` is for whoever has nothing yet.
 
 The consoles compare the numbers: only a higher version than their own is offered. `update.txt` has the size and the SHA-256 of the `.nro`; a file that does not match is not installed.

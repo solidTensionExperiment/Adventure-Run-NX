@@ -15,14 +15,15 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1.9";
+inline const char* const kPortVersion = "1.1.10";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
-inline const std::filesystem::path& data_dir() {
-    static const std::filesystem::path dir = "sdmc:/switch/BeetleAdventureRacing";
+inline std::filesystem::path& data_dir_ref() {
+    static std::filesystem::path dir = "sdmc:/switch/adventurerunnx";
     return dir;
 }
+inline const std::filesystem::path& data_dir() { return data_dir_ref(); }
 
 // Options > Video > More Options: kept twice, for handheld mode and for the dock; the one that applies changes with the
 // console (settings_switch.cpp).
@@ -47,7 +48,7 @@ struct VideoSettings {
     int contrast = 5;
 };
 
-// sdmc:/switch/BeetleAdventureRacing/settings.ini, written with defaults on the first run.
+// sdmc:/switch/adventurerunnx/settings.ini, written with defaults on the first run.
 struct Settings {
     VideoSettings video[kVideoModes] = {{.resolution = 2}, {.resolution = 4}};
     // 16:9 races: 1 = the HUD pinned to the screen's side edges, 0 = the HUD in the middle 4:3.
