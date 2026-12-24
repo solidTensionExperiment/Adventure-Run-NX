@@ -263,6 +263,9 @@ def fonts(rom):
 SOFT = {177, 190, *range(180, 190), *range(192, 219), *range(223, 238), *range(241, 255), *range(271, 284), 702, 703}
 # Those and the hills far away are many panels side by side: each is enlarged with the edges of its neighbours around it.
 PANELS = SOFT | set(range(255, 271))
+# Drawn with their colour alone, whatever their alpha says (the G_SETCOMBINE in their files, or in the file they are the second
+# texture of): the frames of the explosion, the wheels as they turn, a sign of the battles. Their unseen texels are on the screen.
+OPAQUE = {*range(99, 112, 2), 359, 413, 979}
 EDGES = {'R': 'wrap', 'M': 'symmetric', 'C': 'edge'}
 
 
@@ -300,6 +303,7 @@ class Job:
     def __init__(self, name, texels, wrap, grain, soft=False):
         self.name, self.a, self.wrap, self.grain, self.soft = name, texels, wrap, grain, soft
         self.beside, self.number, self.typeface, self.battle = {}, -1, None, None      # number: in the ROM
+        self.opaque = False
         self.mono = (texels[..., :3] == texels[..., 3:]).all()
         self.flat_alpha = texels[..., 3].min() == texels[..., 3].max()
 
@@ -308,7 +312,7 @@ class Job:
         def plane(job):
             if part == 'a':
                 return np.stack([job.a[..., 3]] * 3, -1)
-            return job.a[..., :3] if job.mono else spread(job.a)
+            return job.a[..., :3] if job.mono or job.opaque else spread(job.a)
 
         out = pad(plane(self), self.wrap, PAD)
         for side, other in self.beside.items():
@@ -700,8 +704,8 @@ def clear_edges(a, empty):
 CUT_LEVELS = 4      # four times the original, twice, the same, half
 
 
-def levels(hd, empty=(None,) * 4):
-    """The texture and its smaller versions down to about 4 texels, colour weighted by alpha, encoded."""
+def levels(hd, empty=(None,) * 4, opaque=False):
+    """The texture and its smaller versions down to about 4 texels, colour weighted by alpha unless it is OPAQUE, encoded."""
     out, a = [], hd.astype(np.float32)
     cut = len(np.unique(hd[..., 3].round())) > 1 and np.mean((hd[..., 3] < 16) | (hd[..., 3] > 239)) > 0.85
     share = np.mean(a[..., 3] > 127)
@@ -714,7 +718,7 @@ def levels(hd, empty=(None,) * 4):
         if cut and len(out) >= CUT_LEVELS:
             return out
         w, h = max(1, w // 2), max(1, h // 2)
-        weight = a[..., 3:] + 1
+        weight = np.ones_like(a[..., 3:]) if opaque else a[..., 3:] + 1
         colour = resize(a[..., :3] * weight, w, h, Image.BOX) / resize(weight, w, h, Image.BOX)
         alpha = resize(a[..., 3:], w, h, Image.BOX)
         if cut and 0 < share < 1:           # leaves and fences keep as much of them as near by
@@ -734,7 +738,7 @@ def finish(work):
     made = []
     for k, x, y, w, h, partial in cuts:
         s = SCALE
-        data = levels(hd[y * s:(y + h) * s, x * s:(x + w) * s], job.empty_edges() if not job.name.startswith(('picture', 'battle')) else (None,) * 4)
+        data = levels(hd[y * s:(y + h) * s, x * s:(x + w) * s], job.empty_edges() if not job.name.startswith(('picture', 'battle')) and not job.opaque else (None,) * 4, job.opaque)
         made.append((k, w * s, h * s, len(data), partial, 1 + 'RCM'.index(job.wrap[0]) + 3 * 'RCM'.index(job.wrap[1]), b''.join(data)))
     return made
 
@@ -794,6 +798,8 @@ def main():
         texels = np.fromfile(os.path.join(dumps, name), np.uint8).reshape(h, w, 4)
         job = Job(m[1], texels, m[4], 0.6, int(m[5]) in SOFT)
         job.number = int(m[5])
+        if job.number in OPAQUE:
+            job.opaque, job.name = True, f'opaque{m[1]}'       # not the enlarged pictures of a run before OPAQUE
         if job.number < 0 and (w, h) in PAINTED_WORDS:
             job.number = min(WORDS)
         if job.number < 0 and (w, h) in PAINTED_LINES:

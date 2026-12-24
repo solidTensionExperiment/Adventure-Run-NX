@@ -806,6 +806,13 @@ layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `s
 Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
 (`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
 
+## HD textures without their alpha (2026-12-24)
+
+The user saw the wheels of the rainbow car as grey discs while they turn, only with the HD textures. A wheel mixes two textures, the still one and the blurred one (`G_SETCOMBINE` in its UVTX file: `(TEXEL0 - TEXEL1) * K5 + TEXEL1`,
+alpha `TEXEL0`), so the blurred one's alpha is never used. In UVTX 413 it is empty over 95 % of the wheel, and `spread()` had filled the colour there with its neighbours'. The other cars' blurred wheels have an alpha that fits. The combiners of all 1,432 files were read and the
+pack compared with the ROM where a colour is drawn without its alpha: 413, 359 (its outer ring), the explosion's colour frames (99 to 111, odd) and 979 were wrong. They are `OPAQUE` in `make-hd-textures.py` now. 18 of the 2,493 textures changed.
+What this cannot find: a texture whose alpha is in the combiner but not in the blender.
+
 ## Spanish, and languages that stay (1.1.9)
 
 * **Spanish** is made as Portuguese is (*Portuguese (1.1.1)*): the game is in English, and its texts, titles and painted pictures are replaced. `bar_portuguese.cpp` now has a number for the translation (0 none, 1 Portuguese,
