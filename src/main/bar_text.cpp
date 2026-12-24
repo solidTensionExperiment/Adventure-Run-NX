@@ -24,7 +24,7 @@
 #include <vector>
 
 extern "C" uint32_t bar_font_text(uint8_t* rdram, uint32_t text, uint32_t font);
-extern "C" int bar_portuguese_pair(int index, const char** english, const char** portuguese);     // bar_portuguese.cpp
+extern "C" int bar_translated(int index, const char** english, const char** portuguese, const char** spanish);     // bar_portuguese.cpp
 extern "C" int bar_menus_card(uint8_t* rdram, int* left, int* right, uint32_t* page);      // bar_menus.cpp
 
 namespace {
@@ -78,15 +78,16 @@ namespace {
     uint32_t g_page = 0;
     int g_left = 0, g_right = 320;
 
-    // BAR_DBG_TEXT=words: how wide each English text and its Portuguese are, once for each font.
+    // BAR_DBG_TEXT=words: how wide each English text, its Portuguese and its Spanish are, once for each font.
     void compare_words(uint8_t* rdram, uint32_t font) {
         static const bool wanted = std::getenv("BAR_DBG_TEXT") != nullptr && std::strcmp(std::getenv("BAR_DBG_TEXT"), "words") == 0;
         static std::set<uint32_t> done;
         if (!wanted || !done.insert(font).second) return;
-        const char *english, *portuguese;
-        for (int i = 0; bar_portuguese_pair(i, &english, &portuguese); i++) {
-            std::fprintf(stderr, "[words] %d|%d|%d|%s|%s\n", (int)MEM_H(kGlyphHeight, at((uint32_t)MEM_W(kGlyphs, at(font)))),
-                         natural_width(rdram, font, english), natural_width(rdram, font, portuguese), english, portuguese);
+        const char *english, *portuguese, *spanish;
+        for (int i = 0; bar_translated(i, &english, &portuguese, &spanish); i++) {
+            std::fprintf(stderr, "[words] %d|%d|%d|%d|%s|%s|%s\n", (int)MEM_H(kGlyphHeight, at((uint32_t)MEM_W(kGlyphs, at(font)))),
+                         natural_width(rdram, font, english), natural_width(rdram, font, portuguese), natural_width(rdram, font, spanish), english,
+                         portuguese, spanish);
         }
     }
 
@@ -133,8 +134,11 @@ extern "C" void bar_font_print(uint8_t* rdram, recomp_context* ctx) {
     // Wider than the card, or in a column at its right that is too narrow. (A text far outside is on its way in or out.)
     const bool wide = placed && width > right - left;
     const bool past = placed && !wide && x >= left && x + width > right && (right - x) * 10 >= width * 7;
-    if (wide || past) {
-        const int room = wide ? right - left : right - x;
+    // The arenas' names stand in the middle of their pictures, and the first picture is at the card's edge.
+    constexpr uint32_t kArenas = 0x1FFE4;
+    const bool before = placed && !wide && !past && page == kArenas && x < left && (left - x) * 5 <= width;
+    if (wide || past || before) {
+        const int room = wide ? right - left : past ? right - x : width - 2 * (left - x);
         const float smaller = (float)room / (float)width;
         const gpr scales[2] = {font_module(kScaleX), font_module(kScaleY)};
         for (int i = 0; i < 2; i++) {
@@ -143,7 +147,7 @@ extern "C" void bar_font_print(uint8_t* rdram, recomp_context* ctx) {
         }
         g_scaled = true;
         // Centred where the game has centred it; its shadow, which is a pixel or four beside it, stays there.
-        if (wide) x = std::max(x + (width - room) / 2, left);
+        if (wide || before) x = std::max(x + (width - room) / 2, left);
         width = room;
         ctx->r4 = (gpr)x;
     }

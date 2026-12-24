@@ -240,6 +240,7 @@ codes of their own (in 5 the small letters `auobdgfeiwvpc` are capitals with acc
 ## Language and text
 
 * `gOptionsLanguage`, `gGameSettings` + 0x174: 0 English, 1 German, 2 French. Every text is a table with three pointers, in the module that draws it.
+* It is not saved anywhere: only the game's start (`func_80000450`, 0) and the menus write it. The Switch build puts it back itself (`put_language()`, `src/main/bar_portuguese.cpp`).
 * `selection` + `0x202E4` is the page that asks for it (list `0x202D8`, items `0x20298`), `func_selection_0041ABFC` takes the answer. In *Options* it is
   row 7, `func_selection_00403E78`. Both unload the thirteen title pictures of the old language and load those of the new one, and set `gGameSettings` + 0x179, the speed's
   unit: 1, miles, for English and 0 for the others.

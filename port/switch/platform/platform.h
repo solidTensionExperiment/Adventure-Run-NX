@@ -15,7 +15,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1.8";
+inline const char* const kPortVersion = "1.1.9";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -60,7 +60,7 @@ struct Settings {
     int auto_clock = 1;
     // 1 = look for a newer version of the port when the game starts (updater_switch.cpp).
     int update_check = 1;
-    int portuguese = 0;
+    int portuguese = 0, spanish = 0;
     int game_language = 0;      // the last one chosen in the game, which forgets it: for the tips of the next start
     // GLideN64 bilinearMode: 1 = standard bilinear filtering, 0 = N64 3-point filtering.
     int bilinear = 1;

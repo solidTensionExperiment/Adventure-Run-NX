@@ -806,6 +806,23 @@ layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `s
 Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
 (`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
 
+## Spanish, and languages that stay (1.1.9)
+
+* **Spanish** is made as Portuguese is (*Portuguese (1.1.1)*): the game is in English, and its texts, titles and painted pictures are replaced. `bar_portuguese.cpp` now has a number for the translation (0 none, 1 Portuguese,
+  2 Spanish; `bar_nx_option(7)`), and `bar_portuguese_words.h` a third column. It is neutral Latin American Spanish with *tu*: *auto*, *control*, *video*. The name Beetle Battle is *Batalla Beetle*: *Batalla de Escarabajos* is 288 pixels wide in the main
+  menu's font and ran into the film strip (host run `e_opt`).
+* **New letters:** N and n with a tilde, and the question and exclamation marks upside down, turned from the font's own. They are on a page of their own behind the others, so that the pages with the Portuguese letters keep their
+  bytes and with them their HD textures (compared with 1.1.8's by `BAR_DUMP_PICTURES`: 11 files the same, one more page for each of the four fonts). *hd_textures.bin* has no Spanish pictures and not these four letters: they are at the N64's size. A font in a save state from before
+  1.1.9 does not have the two marks, and they are left out there.
+* **The arenas' names** stand in the middle of their pictures; *Aeropuerto* went over the left edge and into its neighbour, so names that do are drawn smaller there (`bar_text.cpp`).
+* **German and French stay.** The game keeps its language nowhere and starts in English; until 1.1.8 the port even wrote that over `game_language` when the menus opened. Now `put_language()` gives the game the saved one before its
+  first frame, and again when the menus are loaded, because a save state brings the language it was made in. The speed's unit is set to kilometres at the start as choosing a language does; a Controller Pak with a game brings its own and wins.
+* **Memory.** The language page's fifth row did not fit where the four were, whose addresses are in save states: `kFiveLanguages` is behind all the rest.
+
+Host runs of 2026-12-24: `e_fr`, `e_de` start in French and German; `l_right` RIGHT through all five and back, `l_drv` a race in German after a start with it. Spanish: `tp_es` the notice and the 17 tips; `s_menu`, `t_race`, `npk_es`, `pakes` all pages up to a race with
+and without a Controller Pak; `s_ctl` the controller and the gyro; `s_bat`, `t_bat` Beetle Battle's pages; `s_drive` the HUD; `t_pau`, `h_save`, `h_port` the pause, its options, saving and loading; `c_es` the cheats; `h_upd` an update. The results, the credits and the end of a championship were not looked at in
+Spanish. `BAR_DBG_TEXT=1` finds no words outside their page. Not seen on a console.
+
 ## Updates from GitHub (1.1.8)
 
 The user's wish of 2026-12-24: the game looks for a newer version by itself, asks before it downloads anything, never gets in the way and never touches a save.

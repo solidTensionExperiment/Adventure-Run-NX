@@ -46,21 +46,22 @@ namespace {
         // gGameSettings.currentTrack from 5 up, read in a race on each (host test, 2026-12-23).
         static const char* const kTracks[] = {"Coventry Cove", "Wicked Woods", "Mount Mayhem", "Sunset Sands", "Inferno Isle", "Metro Madness"};
         switch (h.game_state) {
-            case 5: return h.track >= 5 && h.track <= 10 ? kTracks[h.track - 5] : in_language("Race", "Corrida");
-            case 6: return in_language("Beetle Battle", "Batalha de Fuscas");
+            case 5: return h.track >= 5 && h.track <= 10 ? kTracks[h.track - 5] : in_language("Race", "Corrida", "Carrera");
+            case 6: return in_language("Beetle Battle", "Batalha de Fuscas", "Batalla Beetle");
             case 14: return "Menu";
-            default: return in_language("Intro", "Abertura");
+            default: return in_language("Intro", "Abertura", "Introducci\xF3n");
         }
     }
 
     std::string time_of(int64_t when) {
         static const char* const kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         static const char* const kMeses[] = {"jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"};
+        static const char* const kMesesEs[] = {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
         const std::time_t seconds = (std::time_t)when;
         std::tm t{};
         localtime_r(&seconds, &t);
         char text[40];
-        std::snprintf(text, sizeof(text), "%d %s %d  %02d:%02d", t.tm_mday, (portuguese_now() ? kMeses : kMonths)[t.tm_mon % 12], t.tm_year + 1900, t.tm_hour, t.tm_min);
+        std::snprintf(text, sizeof(text), "%d %s %d  %02d:%02d", t.tm_mday, in_language(kMonths, kMeses, kMesesEs)[t.tm_mon % 12], t.tm_year + 1900, t.tm_hour, t.tm_min);
         return text;
     }
 }

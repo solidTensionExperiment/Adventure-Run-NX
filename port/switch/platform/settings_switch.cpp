@@ -31,7 +31,8 @@ namespace {
     std::atomic<int> g_mode{bar::nx::kHandheldMode};
     std::atomic<int> g_rumble[4]{{100}, {100}, {100}, {100}};
     std::atomic<int> g_rumble_on[4]{{100}, {100}, {100}, {100}};     // the last one above 0, for X in the game
-    std::atomic<bool> g_auto_clock{true}, g_portuguese{false};
+    std::atomic<bool> g_auto_clock{true};
+    std::atomic<int> g_translation{0};      // 1 Portuguese, 2 Spanish
     std::atomic<int> g_game_language{0};
     std::atomic<unsigned> g_video_changes{0};
     std::atomic<bool> g_unsaved{false};
@@ -69,6 +70,7 @@ namespace {
          "1 = look for a newer version on GitHub when the game starts, if the console is online; nothing is downloaded without asking"},
         {"portuguese", &bar::nx::Settings::portuguese, 0, 1,
          "1 = Portuguese (Brazil) instead of English; also in Options, Language"},
+        {"spanish", &bar::nx::Settings::spanish, 0, 1, "1 = Spanish instead of English; also in Options, Language"},
         {"game_language", &bar::nx::Settings::game_language, 0, 2,
          "Written by the game, for the tips at the start: its own language, 0 = English, 1 = German, 2 = French"},
         {"draw_distance", &bar::nx::Settings::draw_distance, 100, 200,
@@ -204,7 +206,8 @@ void bar::nx::load_language() {
         if (eq == std::string::npos) continue;
         const std::string name = trim(line.substr(0, eq));
         const int value = std::atoi(line.c_str() + eq + 1);
-        if (name == "portuguese") g_portuguese.store(value != 0);
+        if (name == "portuguese" && value != 0) g_translation.store(1);
+        if (name == "spanish" && value != 0 && g_translation.load() == 0) g_translation.store(2);
         if (name == "game_language") g_game_language.store(std::clamp(value, 0, 2));
     }
 }
@@ -301,7 +304,7 @@ void bar::nx::load_settings() {
         g_rumble[port].store(strength, std::memory_order_relaxed);
     }
     g_auto_clock.store(g_settings.auto_clock != 0, std::memory_order_relaxed);
-    g_portuguese.store(g_settings.portuguese != 0, std::memory_order_relaxed);
+    g_translation.store(g_settings.portuguese != 0 ? 1 : g_settings.spanish != 0 ? 2 : 0, std::memory_order_relaxed);
     g_game_language.store(g_settings.game_language, std::memory_order_relaxed);
     write_file();
     std::printf("[bar-nx] settings: hud_edges=%d stretch=%d cpu_boost=%d auto_clock=%d bilinear=%d swap_ab=%d rumble=%d/%d/%d/%d"
@@ -367,13 +370,13 @@ void bar::nx::set_screen_filter(int filter) { set_video(kShader, filter); }
 int bar::nx::frame_rate_now() { return video_now(kFrameRate); }
 void bar::nx::set_frame_rate(int frames) { set_video(kFrameRate, near_rate(frames)); }
 
-bool bar::nx::portuguese_now() {
-    return g_portuguese.load(std::memory_order_relaxed);
+int bar::nx::translation_now() {
+    return g_translation.load(std::memory_order_relaxed);
 }
 
-int bar::nx::language_now() {       // Portuguese stands on the game's English
+int bar::nx::language_now() {       // the translations stand on the game's English
     const int game = g_game_language.load(std::memory_order_relaxed);
-    return game != 0 ? game : portuguese_now() ? 3 : 0;
+    return game != 0 ? game : translation_now() != 0 ? translation_now() + 2 : 0;
 }
 
 bool bar::nx::auto_clock_now() {
@@ -403,7 +406,8 @@ void bar::nx::settings_poll() {
             }
         }
         g_settings.auto_clock = auto_clock_now() ? 1 : 0;
-        g_settings.portuguese = portuguese_now() ? 1 : 0;
+        g_settings.portuguese = translation_now() == 1 ? 1 : 0;
+        g_settings.spanish = translation_now() == 2 ? 1 : 0;
         g_settings.game_language = g_game_language.load(std::memory_order_relaxed);
         write_file();
         std::printf("[bar-nx] settings: rumble=%d/%d/%d/%d auto_clock=%d saved\n", g_settings.rumble_1, g_settings.rumble_2, g_settings.rumble_3,
@@ -438,7 +442,8 @@ extern "C" int bar_nx_option(int option) {
         case 4: return bar::nx::screen_filter_now();
         case 5: return bar::nx::auto_clock_now() ? 1 : 0;
         case 6: return bar::nx::clocks_taken() ? 1 : 0;
-        case 7: return bar::nx::portuguese_now() ? 1 : 0;
+        case 7: return bar::nx::translation_now();
+        case 12: return g_game_language.load(std::memory_order_relaxed);
         case 8: return bar::nx::frame_rate_now();
         case 9: return bar::nx::video_mode() == bar::nx::kDockedMode ? 1 : 0;
         case 10: return bar::nx::brightness_now();
@@ -465,7 +470,7 @@ extern "C" void bar_nx_set_option(int option, int value) {
         g_unsaved.store(true);
     }
     if (option == 7) {
-        g_portuguese.store(value != 0, std::memory_order_relaxed);
+        g_translation.store(std::clamp(value, 0, 2), std::memory_order_relaxed);
         g_unsaved.store(true);
     }
     if (option == 12 && g_game_language.exchange(std::clamp(value, 0, 2), std::memory_order_relaxed) != value) g_unsaved.store(true);

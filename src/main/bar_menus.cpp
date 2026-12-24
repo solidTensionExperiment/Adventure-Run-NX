@@ -131,7 +131,8 @@ namespace {
                        kAsked = kPauseAfter + kPageSize;
     constexpr uint32_t kGyroItems = kAsked + 4, kControlsItems = kGyroItems + 8 * kItemSize, kMenuGyro = kControlsItems + 5 * kItemSize,
                        kPauseControls = kMenuGyro + kPageSize, kPauseGyro = kPauseControls + kPageSize;
-    constexpr uint32_t kUpdateItems = kPauseGyro + kPageSize, kMenuUpdate = kUpdateItems + 3 * kItemSize, kEnd = kMenuUpdate + kPageSize;
+    constexpr uint32_t kUpdateItems = kPauseGyro + kPageSize, kMenuUpdate = kUpdateItems + 3 * kItemSize;
+    constexpr uint32_t kFiveLanguages = kMenuUpdate + kPageSize, kEnd = kFiveLanguages + 5 * kItemSize;     // kLanguageRows had room for four
     constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413132;    // the lists are those of version 1.1.1
     static_assert(kEnd <= kMark);
     // Not in save states: always the same, or made again. The addresses of the native functions are in saved tables,
@@ -173,7 +174,7 @@ namespace {
         kwCentreSet, kwRestored, kwNoSensor,
         kwBrightness, kwContrast, kwAaLow, kwAaMedium, kwAaHigh,
         kwUpdateNow, kwNotThisTime, kwNeverThis, kwCancel, kwTryAgain,
-        kwUpdateThere, kwUpdateRestart1, kwUpdateRestart2, kwDownloading, kwInstalling, kwRestarting, kwUpdateFailed, kwUpdateNoRoom, kwUpdateSame,
+        kwUpdateThere, kwUpdateRestart1, kwUpdateRestart2, kwDownloading, kwInstalling, kwRestarting, kwUpdateFailed, kwUpdateNoRoom, kwUpdateSame, kwSpanish,
         kWords
     };
     const char* const kWord[kWords][3] = {
@@ -285,6 +286,7 @@ namespace {
         {"The download failed", "Download fehlgeschlagen", "Le t)l)chargement a )chou)"},
         {"The SD card is full", "Die SD-Karte ist voll", "La carte SD est pleine"},
         {"Your game has not changed", "Dein Spiel ist unver@ndert", "Votre jeu n'a pas chang)"},
+        {"Spanish", "Spanisch", "Espagnol"},
     };
     uint32_t g_word[kWords][3];
     uint32_t g_text = 0;        // where a string made on the spot goes
@@ -395,7 +397,7 @@ namespace {
         return side != 0 && (fresh || again) ? (side == 1 ? -1 : 1) : 0;
     }
 
-    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3, kShader = 4, kAutoClock = 5, kClockTaken = 6, kPortuguese = 7,
+    enum Option { kScreen = 0, kAntialias = 1, kHd = 2, kHdThere = 3, kShader = 4, kAutoClock = 5, kClockTaken = 6, kTranslation = 7,
                   kFrameRate = 8, kDocked = 9, kBrightness = 10, kContrast = 11, kGameLanguage = 12 };    // bar_nx_option
     enum { kResolutionRow, kFrameRateRow, kScreenRow, kAntialiasRow, kHdRow, kBrightnessRow, kContrastRow, kShaderRow, kClockRow, kMoreRows };
     constexpr Word kMoreNames[kMoreRows] = {kwResolution, kwFrameRate, kwScreen, kwAntialias, kwHd, kwBrightness, kwContrast,
@@ -971,12 +973,13 @@ namespace {
             MEM_H(2, at(sel(kMainPos))) = 152;
         }
         if (as_expected(rdram, sel(kLanguageList), 3, sel(kLanguageItems), "language")) {
-            for (int row = 0; row < 4; row++) {
-                copy_item(rdram, kLanguageRows, row, sel(kLanguageItems), std::min(row, 2));
-                MEM_H(row * kItemSize + kAction, at(kLanguageRows)) = (int16_t)kPlace[knSelLanguage].index;
+            for (int row = 0; row < 5; row++) {
+                copy_item(rdram, kFiveLanguages, row, sel(kLanguageItems), std::min(row, 2));
+                MEM_H(row * kItemSize + kAction, at(kFiveLanguages)) = (int16_t)kPlace[knSelLanguage].index;
+                if (row < 3) continue;
+                for (int l = 0; l < 3; l++) MEM_W(row * kItemSize + kText + l * 4, at(kFiveLanguages)) = (int32_t)g_word[row == 3 ? kwPortuguese : kwSpanish][l];
             }
-            for (int l = 0; l < 3; l++) MEM_W(3 * kItemSize + kText + l * 4, at(kLanguageRows)) = (int32_t)g_word[kwPortuguese][l];
-            set_list(rdram, sel(kLanguageList), 4, kLanguageRows);
+            set_list(rdram, sel(kLanguageList), 5, kFiveLanguages);
         }
         put_menu_pages(rdram);
         put_native(rdram, false);
@@ -1077,27 +1080,28 @@ namespace {
         }
     }
 
-    // ---- The language: 3 is Portuguese ------------------------------------------------------------
-    int chosen_language(uint8_t* rdram) { return bar::portuguese::chosen(rdram) ? 3 : language(rdram); }
+    // ---- The language: 3 is Portuguese, 4 Spanish ------------------------------------------------------------
+    int chosen_language(uint8_t* rdram) { return bar::portuguese::chosen(rdram) ? 2 + bar_nx_option(kTranslation) : language(rdram); }
 
     // English counts in miles, the others in kilometres (gOptionsSpeed, as func_selection_00403E78 sets it).
     void after_language(uint8_t* rdram, int now) {
-        bar_nx_set_option(kPortuguese, now == 3);
+        bar_nx_set_option(kTranslation, now >= 3 ? now - 2 : 0);
+        bar_nx_set_option(kGameLanguage, now >= 3 ? 0 : now);
         MEM_B(0x179, at(kSettings)) = now == 0 ? 1 : 0;
     }
 
-    // The language page: A on one of the four.
+    // The language page: A on one of the five.
     void sel_language(uint8_t* rdram, recomp_context* ctx) {
         const gpr list = at(sel(kLanguageList));
         const int before = chosen_language(rdram), now = MEM_H(kSelected, list);
-        if ((uint32_t)MEM_W(kItems, list) != kLanguageRows) return original(rdram, ctx, knSelLanguage);
-        if (now == 3) MEM_H(kSelected, list) = 0;       // the game's function takes the number that is selected
+        if ((uint32_t)MEM_W(kItems, list) != kFiveLanguages) return original(rdram, ctx, knSelLanguage);
+        if (now >= 3) MEM_H(kSelected, list) = 0;       // the game's function takes the number that is selected
         Game{rdram, ctx}.call(func_selection_0041ABFC);
         MEM_H(kSelected, list) = (int16_t)now;
         if (now != before) after_language(rdram, now);
     }
 
-    // Language in Options, left and right: func_selection_00403E78 for four. It changes the titles' pictures, of which each
+    // Language in Options, left and right: func_selection_00403E78 for five. It changes the titles' pictures, of which each
     // of the game's languages has its own.
     void sel_language_row(uint8_t* rdram, recomp_context* ctx) {
         if (current(rdram, false) != sel(kOptionsNode)) return original(rdram, ctx, knSelLanguageRow);
@@ -1107,8 +1111,8 @@ namespace {
         const Game game{rdram, ctx};
         const int before = chosen_language(rdram), old = language(rdram);
         MEM_W(0, at(kStep)) = before;
-        game.call(func_selection_00401964, kStep, 0, 3);
-        const int now = MEM_W(0, at(kStep)), fresh = now == 3 ? 0 : now;
+        game.call(func_selection_00401964, kStep, 0, 4);
+        const int now = MEM_W(0, at(kStep)), fresh = now >= 3 ? 0 : now;
         if (now == before) return;
         if (fresh != old) {
             game.exported(kGfxMgr, 0x74);
@@ -1725,8 +1729,7 @@ namespace {
 extern "C" void bar_menus_menu_loaded(uint8_t* rdram) {
     g_ready = false;
     install_menu(rdram);
-    // The game starts in English whatever was chosen the last time: the tips go by what it has now.
-    bar_nx_set_option(kGameLanguage, language(rdram));
+    bar::portuguese::put_language(rdram);       // before its pictures, of which each language has its own
 }
 extern "C" void bar_menus_pause_loaded(uint8_t* rdram) {
     g_ready = g_battle_bars = false;
@@ -1840,10 +1843,10 @@ extern "C" int bar_menus_title(uint8_t* rdram, recomp_context* ctx) {
         return 1;
     }
     if (node == kMenuUpdate) {
-        bar::portuguese::draw_title(rdram, ctx, bar::portuguese::chosen(rdram) ? "ATUALIZA\xC7\xC3O" : language(rdram) == 2 ? "MISE \xC0 JOUR" : "UPDATE");
+        if (!bar::portuguese::title(rdram, ctx, bar::portuguese::kTitleUpdate)) bar::portuguese::draw_title(rdram, ctx, language(rdram) == 2 ? "MISE \xC0 JOUR" : "UPDATE");
         return 1;
     }
-    if (bar::portuguese::title(rdram, ctx, node == kMenuLoad ? "CARREGAR JOGO" : node == kMenuMore ? "MAIS OP\xC7\xD5""ES" : nullptr)) return 1;
+    if (bar::portuguese::title(rdram, ctx, node == kMenuLoad ? bar::portuguese::kTitleLoad : node == kMenuMore ? bar::portuguese::kTitleMore : bar::portuguese::kNoPortTitle)) return 1;
     if (node == kMenuLoad) draw_title({rdram, ctx}, kLoadTitle, sizeof(kLoadTitle) / sizeof(*kLoadTitle), 0x2D);
     else if (node == kMenuMore) draw_title({rdram, ctx}, kMoreTitle, sizeof(kMoreTitle) / sizeof(*kMoreTitle), 0x2B);
     else return 0;

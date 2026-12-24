@@ -1,8 +1,8 @@
-// bar_portuguese.cpp - the Switch build's fourth language: Portuguese (Brazil).
+// bar_portuguese.cpp - the Switch build's fourth and fifth language: Portuguese (Brazil) and, since 1.1.9, Spanish.
 //
 // The game has English, German and French, each text three times and chosen by gOptionsLanguage where it is used. A fourth
 // column in some two hundred tables of twelve modules is not to be had without rebuilding the game. So for the game this language is
-// English, and what it writes is translated where all of it passes:
+// English, and what it writes is translated where all of it passes (written for Portuguese; Spanish is the same with other words):
 //
 //   * text      _uvFontStrWidth and uvFontPrintStr get the Portuguese for the English string (bar_portuguese_words.h), so
 //               what is centred or put to the right is measured in Portuguese as well. The strings that the game puts
@@ -12,7 +12,7 @@
 //   * pictures  the titles of the menus' pages are drawn anew, and the words in pictures are painted over when the
 //               picture is loaded: what the HUD says, the car's three values, the help before a Beetle Battle and more.
 //
-// Which language it is is in settings.ini ("portuguese"), not in the Controller Pak, whose format has no room for a fourth.
+// Which language it is is in settings.ini ("portuguese", "spanish"), not in the Controller Pak, whose format has no room for a fourth.
 // Hooks: scripts/fix-recompiled.sh, rule W. The Options row and the language page are in bar_menus.cpp.
 #include <cstdint>
 
@@ -52,7 +52,7 @@ namespace {
     constexpr int kSelection = 167, kCarAnim = 29;      // section indices in the recompiled ELF
     constexpr uint32_t kLanguage = 0x80025CF0 + 0x174;
     constexpr uint32_t kGfxMgr = 0x80025C08, kGfxState = 0x80025C44;
-    constexpr int kPortugueseOption = 7, kGameLanguageOption = 12;      // bar_nx_option
+    constexpr int kTranslationOption = 7, kGameLanguageOption = 12;      // bar_nx_option
     constexpr uint32_t kPortStrings = 0x80FFC000, kPortStringsEnd = 0x80FFDE00;     // bar_menus.cpp's
     constexpr uint32_t kScratch = kPortStringsEnd;      // one string, 0x80 bytes
     constexpr int kPrinted = 50;                        // characters that the font prints
@@ -62,7 +62,12 @@ namespace {
     gpr at(uint32_t address) { return (gpr)(int32_t)address; }
     uint32_t sel(int offset) { return (uint32_t)section_addresses[kSelection] + (uint32_t)offset; }
 
-    bool on(uint8_t* rdram) { return bar_nx_option(kPortugueseOption) != 0 && MEM_W(0, at(kLanguage)) == 0; }
+    // 0 none, 1 Portuguese, 2 Spanish. What there is of each stands in this order everywhere below.
+    constexpr int kTranslations = 2;
+    int translation(uint8_t* rdram) { return MEM_W(0, at(kLanguage)) == 0 ? std::clamp(bar_nx_option(kTranslationOption), 0, kTranslations) : 0; }
+    bool on(uint8_t* rdram) { return translation(rdram) != 0; }
+    // Of two texts that of the translation that is on.
+    const char* text_of(const char* portuguese, const char* spanish) { return bar_nx_option(kTranslationOption) == 2 ? spanish : portuguese; }
 
     template <typename... Args> int32_t call(uint8_t* rdram, recomp_context* ctx, recomp_func_t* function, Args... args) {
         const int32_t list[sizeof...(args) + 1] = {(int32_t)args..., 0};
@@ -77,15 +82,21 @@ namespace {
 
     // ---- The words --------------------------------------------------------------------------------
     using Dictionary = std::unordered_map<std::string, const char*>;
-    template <size_t N> Dictionary dictionary(const Words (&words)[N]) {
-        Dictionary d;
-        for (const Words& w : words) d.emplace(w.english, w.portuguese);
+    struct Dictionaries { Dictionary of[kTranslations]; };
+    template <size_t N> Dictionaries dictionaries(const Words (&words)[N]) {
+        Dictionaries d;
+        for (const Words& w : words) {
+            d.of[0].emplace(w.english, w.portuguese);
+            d.of[1].emplace(w.english, w.spanish);
+        }
         return d;
     }
     enum class From { Game, Port, Colours };
 
     bool look_up(const std::string& text, From from, std::string& out) {
-        static const Dictionary game = dictionary(kGameWords), port = dictionary(kPortWords), colours = dictionary(kColourWords);
+        static const Dictionaries games = dictionaries(kGameWords), ports = dictionaries(kPortWords), all_colours = dictionaries(kColourWords);
+        const int t = bar_nx_option(kTranslationOption) == 2 ? 1 : 0;
+        const Dictionary &game = games.of[t], &port = ports.of[t], &colours = all_colours.of[t];
         if (from != From::Game) {
             const Dictionary& first = from == From::Port ? port : colours;
             const auto found = first.find(text);
@@ -366,20 +377,21 @@ namespace {
         {0x19E7A18Bu, 110, 128, 46, 128, 16, 16}, {0xD1F4CC03u, 110, 128, 46, 128, 32, 8},
         {0x3149BD38u, 125, 128, 45, 128, 16, 16}, {0x9E8B5A73u, 125, 128, 45, 128, 32, 8},
         {0xA298C717u, 195, 200, 158, 200, 10, 16}};
-    struct Sign { const char* text; Paint paint; };
-    constexpr Sign kSigns[] = {{"Perdedor", kIce}, {"Vencedor", kGold}, {"A\xE7\xE3o", kFire}, {"Aventura", kFire}, {"Adrenalina", kFire},
-                               {"e muito mais...", kFire}, {"Batidas", kFire}, {"Emo\xE7\xE3o", kFire}};
+    struct Sign { const char *portuguese, *spanish; Paint paint; const char* text() const { return text_of(portuguese, spanish); } };
+    constexpr Sign kSigns[] = {{"Perdedor", "Perdedor", kIce}, {"Vencedor", "Ganador", kGold}, {"A\xE7\xE3o", "Acci\xF3n", kFire}, {"Aventura", "Aventura", kFire},
+                               {"Adrenalina", "Adrenalina", kFire}, {"e muito mais...", "\xA1y mucho m\xE1s!", kFire}, {"Batidas", "Choques", kFire},
+                               {"Emo\xE7\xE3o", "Emoci\xF3n", kFire}};
 
     // The word in the middle of a picture, as large as it goes.
     void draw_sign(const Picture& p, const Sign& sign, Plane& cover, Plane& down) {
         const float margin = 5.0f, wide = (float)p.width - 2 * margin, arc = p.height > 40 ? 5.0f : 2.0f;
-        const float cap = std::min(((float)p.height - 2 * margin - arc) / 1.2f, wide / text_width(0, sign.text) * 19.0f * 1.25f);
-        Line line = fitted(0, sign.text, cap, wide);
-        line.x = ((float)p.width - text_width(0, sign.text) * line.sx) / 2;
+        const float cap = std::min(((float)p.height - 2 * margin - arc) / 1.2f, wide / text_width(0, sign.text()) * 19.0f * 1.25f);
+        Line line = fitted(0, sign.text(), cap, wide);
+        line.x = ((float)p.width - text_width(0, sign.text()) * line.sx) / 2;
         line.y = ((float)p.height - cap) / 2 + arc * 0.6f;
         line.arc = arc;
         line.sway = 0.05f;
-        put_text(cover, 0, sign.text, line, &down);
+        put_text(cover, 0, sign.text(), line, &down);
     }
 
     void dump_picture(uint8_t* rdram, const Picture& p, uint32_t pixels, const char* name) {
@@ -397,7 +409,7 @@ namespace {
         const Picture& p = kPicture[which];
         Plane cover(p.width, p.height), down(p.width, p.height);
         if (which == kNotAvailable) {       // along the diagonal: white on what the game makes blue
-            constexpr const char* kText = "Indispon\xEDvel";
+            const char* const kText = text_of("Indispon\xEDvel", "No disponible");
             Line line = fitted(0, kText, 27.0f, 208.0f);
             line.angle = 0.66f;
             const float length = text_width(0, kText) * line.sx, ca = std::cos(line.angle), sa = std::sin(line.angle);
@@ -480,28 +492,28 @@ namespace {
         switch (which) {
             case kLap:
                 fill(32, t.width, 28);
-                write("volta", 55.0f, true, 2.6f, 10.4f, 21.5f);         // the number of laps ends just before it
+                write(text_of("volta", "vuelta"), 55.0f, true, 2.6f, 10.4f, 21.5f);         // the number of laps ends just before it
                 break;
             case kBonus:
                 fill(0, 36, -1);
                 fill(36, 50, 58);
-                write("B\xF4nus", 1.5f, false, 1.6f, 11.4f, 40.0f);
+                write(text_of("B\xF4nus", "Bonus"), 1.5f, false, 1.6f, 11.4f, 40.0f);
                 break;
             case kWrongWay:
                 fill(0, t.width, -1);
-                write("Contram\xE3o", 1.5f, false, 1.4f, 10.6f, 62.0f);
+                write(text_of("Contram\xE3o", "Contramano"), 1.5f, false, 1.4f, 10.6f, 62.0f);
                 break;
             case kCarValues:
                 fill(0, t.width, -1);
-                write("Velocidade", 58.5f, true, 1.0f, 8.2f, 57.0f);
-                write("Acelera\xE7\xE3o", 58.5f, true, 11.0f, 8.2f, 57.0f);
-                write("Controle", 58.5f, true, 21.3f, 8.2f, 57.0f);
+                write(text_of("Velocidade", "Velocidad"), 58.5f, true, 1.0f, 8.2f, 57.0f);
+                write(text_of("Acelera\xE7\xE3o", "Aceleraci\xF3n"), 58.5f, true, 11.0f, 8.2f, 57.0f);
+                write(text_of("Controle", "Control"), 58.5f, true, 21.3f, 8.2f, 57.0f);
                 break;
             default:        // the sign over an arena's exit: black, with an arrow below that stays
                 for (int y = 2; y < 23; y++) {
                     for (int x = 2; x < 35; x++) light(x, y) = 0.0f;
                 }
-                write("SA\xCD""DA", 2.2f, false, 2.4f, 20.4f, 32.6f);
+                write(text_of("SA\xCD""DA", "SALIDA"), 2.2f, false, 2.4f, 20.4f, 32.6f);
                 break;
         }
         const Plane edge = around(text, 0.9f, 0.9f);
@@ -552,10 +564,14 @@ namespace {
     constexpr uint32_t kTitleListSize = 0x780;          // three of them after the picture
     // By the number in the game's table of them (func_selection_00413FC4); the controllers' get a number, 1 to 4.
     constexpr int kControllerTitle = 13;
-    constexpr const char* kTitles[16] = {
+    constexpr const char* kTitles[kTranslations][16] = {{
         "MENU PRINCIPAL", "PISTAS", "ARENAS", "ADVERS\xC1RIOS", "CARROS", "CARROS", "C\xC2MBIO", "CIRCUITOS", "DIFICULDADE", "RECORDES",
-        "TIPO DE CORRIDA", "ADVERS\xC1RIOS", "OP\xC7\xD5""ES", "CONTROLE", nullptr, "SEU NOME"};
-    constexpr const char* kPortTitles[] = {"CARREGAR JOGO", "MAIS OP\xC7\xD5""ES", "ATUALIZA\xC7\xC3O"};       // bar_menus.cpp's
+        "TIPO DE CORRIDA", "ADVERS\xC1RIOS", "OP\xC7\xD5""ES", "CONTROLE", nullptr, "SEU NOME"}, {
+        "MEN\xDA PRINCIPAL", "PISTAS", "ARENAS", "RIVALES", "AUTOS", "AUTOS", "CAMBIOS", "CIRCUITOS", "DIFICULTAD", "R\xC9""CORDS",
+        "TIPO DE CARRERA", "RIVALES", "OPCIONES", "CONTROL", nullptr, "TU NOMBRE"}};
+    // bar_menus.cpp's, by PortTitle
+    constexpr const char* kPortTitles[kTranslations][3] = {{"CARREGAR JOGO", "MAIS OP\xC7\xD5""ES", "ATUALIZA\xC7\xC3O"},
+                                                           {"CARGAR PARTIDA", "M\xC1S OPCIONES", "ACTUALIZACI\xD3N"}};
     constexpr const char* kGyroTitle = "GYRO";                                          // in every language
 
     struct Title { int width = 0; std::vector<uint32_t> pixels; };      // two pixels in each, as in the game's memory
@@ -609,19 +625,20 @@ namespace {
             }
             return nullptr;
         }
-        void prepare(bool portuguese) {
+        void prepare(int translation) {
             const std::lock_guard<std::mutex> lock(mutex_);
-            bool& before = portuguese ? all_ : gyro_;
+            bool& before = asked_[translation];
             if (before) return;
             before = true;
             wanted_.push_back(kGyroTitle);
-            if (portuguese) {
+            if (translation != 0) {
+                const auto& titles = kTitles[translation - 1];
                 for (int i = 0; i < 16; i++) {
-                    if (kTitles[i] == nullptr) continue;
-                    if (i != kControllerTitle) wanted_.push_back(kTitles[i]);
-                    else for (int player = 1; player <= 4; player++) wanted_.push_back(std::string(kTitles[i]) + " " + std::to_string(player));
+                    if (titles[i] == nullptr) continue;
+                    if (i != kControllerTitle) wanted_.push_back(titles[i]);
+                    else for (int player = 1; player <= 4; player++) wanted_.push_back(std::string(titles[i]) + " " + std::to_string(player));
                 }
-                for (const char* const title : kPortTitles) wanted_.push_back(title);
+                for (const char* const title : kPortTitles[translation - 1]) wanted_.push_back(title);
             }
             start();
         }
@@ -657,7 +674,7 @@ namespace {
         std::deque<std::string> wanted_;
         std::string drawing_;
         std::thread thread_;
-        bool running_ = false, all_ = false, gyro_ = false;
+        bool running_ = false, asked_[kTranslations + 1] = {};
     };
     Titles g_titles;
 
@@ -766,7 +783,7 @@ namespace {
 // bar_controller.cpp, for the words that go with the buttons: "reverse", "gas", "brake" and "weapon", in the middle of the places
 // the picture has them.
 void bar::portuguese::battle_words(std::vector<float>& white, const BattleParts::Word* words) {
-    constexpr const char* kText[4] = {"r\xE9", "acelerar", "frear", "arma"};
+    const char* const kText[4] = {text_of("r\xE9", "atr\xE1s"), "acelerar", text_of("frear", "frenar"), "arma"};
     Plane cover(kBattleW, kBattleH);
     for (int i = 0; i < 4; i++) {
         Line line = fitted(0, kText[i], 8.0f, 60.0f);
@@ -813,18 +830,20 @@ void bar::portuguese::battle(std::vector<uint16_t>& pixels, bool own_buttons) {
     };
 
     Plane title(kBattleW, kBattleH), title_down(kBattleW, kBattleH);
-    Line first = fitted(0, "Batalha", 15.5f, 90.0f), second = fitted(0, "de Fuscas", 15.5f, 104.0f);
+    const char *const one = text_of("Batalha", "Batalla"), *const two = text_of("de Fuscas", "Beetle");
+    Line first = fitted(0, one, 15.5f, 90.0f), second = fitted(0, two, 15.5f, 106.0f);
     first.x = 100.0f;
     first.y = 0.5f;
     second.x = 124.0f;
     second.y = 17.0f;
     first.sway = second.sway = 0.04f;
-    put_text(title, 0, "Batalha", first, &title_down);
-    put_text(title, 0, "de Fuscas", second, &title_down);
+    put_text(title, 0, one, first, &title_down);
+    put_text(title, 0, two, second, &title_down);
     shadow(title, 1.5f);
     lay(title, &title_down, kFire, true);
 
-    constexpr const char* kLabels[7] = {"minas", "surpresa", "foguetes", "ladr\xE3o", "reparo", "veneno", "invencibilidade"};
+    const char* const kLabels[7] = {"minas", text_of("surpresa", "sorpresa"), text_of("foguetes", "cohetes"), text_of("ladr\xE3o", "ladr\xF3n"),
+                                    text_of("reparo", "salud"), "veneno", text_of("invencibilidade", "invencibilidad")};
     Plane labels(kBattleW, kBattleH), labels_down(kBattleW, kBattleH);
     for (int i = 0; i < 7; i++) {
         Line line = fitted(0, kLabels[i], 9.0f, 63.0f);
@@ -842,9 +861,9 @@ void bar::portuguese::battle(std::vector<uint16_t>& pixels, bool own_buttons) {
         line.y = y;
         put_text(goal, 0, s, line);
     };
-    say("Pegue todas as", 101.0f, 38.0f, 122.0f);
+    say(text_of("Pegue todas as", "Recoge las"), 101.0f, 38.0f, 122.0f);
     say("seis", 101.0f, 52.5f, 18.0f);
-    say("e v\xE1 at\xE9 a", 136.0f, 52.5f, 69.0f);
+    say(text_of("e v\xE1 at\xE9 a", "y ve a la"), 136.0f, 52.5f, 69.0f);
     if (!own_buttons) {
         std::vector<float> words;
         battle_words(words, kGameWordsAt);
@@ -858,10 +877,10 @@ void bar::portuguese::battle(std::vector<uint16_t>& pixels, bool own_buttons) {
         for (int x = 211; x < 232; x++) img[(size_t)(y * kBattleW + x)] = {0, 0, 0};
     }
     Plane sign(kBattleW, kBattleH);
-    Line line = fitted(0, "SA\xCD""DA", 12.0f, 20.5f);
+    Line line = fitted(0, text_of("SA\xCD""DA", "SALIDA"), 12.0f, 20.5f);
     line.x = 211.3f;
     line.y = 52.3f;
-    put_text(sign, 0, "SA\xCD""DA", line);
+    put_text(sign, 0, text_of("SA\xCD""DA", "SALIDA"), line);
     lay(sign, nullptr, kFire, false);
 
     for (size_t i = 0; i < pixels.size(); i++) {
@@ -871,38 +890,47 @@ void bar::portuguese::battle(std::vector<uint16_t>& pixels, bool own_buttons) {
 }
 
 // bar_text.cpp, to compare them: the words one after the other. 0 after the last.
-extern "C" int bar_portuguese_pair(int index, const char** english, const char** portuguese) {
+extern "C" int bar_translated(int index, const char** english, const char** portuguese, const char** spanish) {
     constexpr int kGame = (int)(sizeof(kGameWords) / sizeof(kGameWords[0])), kPort = (int)(sizeof(kPortWords) / sizeof(kPortWords[0]));
     if (index >= kGame + kPort) return 0;
     const Words& w = index < kGame ? kGameWords[index] : kPortWords[index - kGame];
     *english = w.english;
     *portuguese = w.portuguese;
+    *spanish = w.spanish;
     return 1;
 }
 
 bool bar::portuguese::chosen(uint8_t* rdram) { return on(rdram); }
+bool bar::portuguese::spanish(uint8_t* rdram) { return translation(rdram) == 2; }
 
-// Between two of the game's frames: its own language, when it changes, goes to settings.ini, where the tips of the next start
-// find it. The game itself does not save it and starts in English.
-extern "C" void bar_menus_frame(uint8_t* rdram);         // bar_menus.cpp
-extern "C" void bar_language_frame(uint8_t* rdram) {
-    bar_menus_frame(rdram);
-    static int last = 0;
-    const int now = MEM_W(0, at(kLanguage));
-    if (now == last || now < 0 || now > 2) return;
-    last = now;
-    bar_nx_set_option(kGameLanguageOption, now);
+// The game keeps German and French nowhere and starts in English: settings.ini has the last language that was chosen (bar_menus.cpp).
+// It gets it before its first frame, and again whenever its menus are loaded, because a save state brings the language it was made in.
+void bar::portuguese::put_language(uint8_t* rdram) {
+    MEM_W(0, at(kLanguage)) = std::clamp(bar_nx_option(kGameLanguageOption), 0, 2);
 }
 
-// The title of a page of the menus; `text` is one of the port's own pages', else null.
-bool bar::portuguese::title(uint8_t* rdram, recomp_context* ctx, const char* text) {
-    if (!on(rdram)) return false;
-    g_titles.prepare(true);
-    std::string name = text != nullptr ? text : "";
-    if (text == nullptr) {
+// Between two of the game's frames.
+extern "C" void bar_menus_frame(uint8_t* rdram);         // bar_menus.cpp
+extern "C" void bar_language_frame(uint8_t* rdram) {
+    static bool started = false;
+    if (!started) {
+        started = true;
+        bar::portuguese::put_language(rdram);
+        if (MEM_W(0, at(kLanguage)) != 0 || on(rdram)) MEM_B(0x179, at(kLanguage - 0x174)) = 0;     // kilometres, as after choosing it
+    }
+    bar_menus_frame(rdram);
+}
+
+// The title of a page of the menus.
+bool bar::portuguese::title(uint8_t* rdram, recomp_context* ctx, PortTitle port) {
+    const int t = translation(rdram);
+    if (t == 0) return false;
+    g_titles.prepare(t);
+    std::string name = port != kNoPortTitle ? kPortTitles[t - 1][port] : "";
+    if (port == kNoPortTitle) {
         const int page = MEM_W(0, at(sel(kPageTitle)));
-        if (page < 0 || page >= 16 || kTitles[page] == nullptr) return false;
-        name = kTitles[page];
+        if (page < 0 || page >= 16 || kTitles[t - 1][page] == nullptr) return false;
+        name = kTitles[t - 1][page];
         if (page == kControllerTitle) name += " " + std::to_string(MEM_H(0, at(sel(0x20DF0))) + 1);      // the player whose controller it is
     }
     return bar::portuguese::draw_title(rdram, ctx, name.c_str());
@@ -924,7 +952,7 @@ extern "C" uint32_t bar_font_text(uint8_t* rdram, uint32_t text, uint32_t font) 
         const uint32_t cars = (uint32_t)section_addresses[kCarAnim];
         const From from = text >= kPortStrings && text < kPortStringsEnd ? From::Port : text >= cars && text < cars + 0x7330 ? From::Colours : From::Game;
         if (english == "English" && text == (uint32_t)MEM_W(0, at(sel(kLanguageNames)))) {
-            out = "Portugu\xEAs";       // the value in Options
+            out = text_of("Portugu\xEAs", "Espa\xF1ol");       // the value in Options
             changed = true;
         } else {
             // The drivers in a race's results are colours, put together in the same buffers as the names in the records, where
@@ -938,10 +966,12 @@ extern "C" uint32_t bar_font_text(uint8_t* rdram, uint32_t text, uint32_t font) 
     if (!changed) out = english;
     // A font of an old save state does not have the accents.
     const uint32_t characters = (uint32_t)MEM_W(0, at(font));
-    for (char& c : out) {
+    for (size_t i = 0; i < out.size();) {
+        char& c = out[i++];
         if ((unsigned char)c < 0x80 || has_code(rdram, characters, (unsigned char)c)) continue;
-        c = bar::accents::plain((unsigned char)c);
         changed = true;
+        if ((unsigned char)c == 0xBF || (unsigned char)c == 0xA1) out.erase(--i, 1);        // better none than one that is not upside down
+        else c = bar::accents::plain((unsigned char)c);
     }
     if (!changed) return text;
     if (out.size() > kPrinted) out.resize(kPrinted);
@@ -955,7 +985,7 @@ extern "C" uint32_t bar_font_text(uint8_t* rdram, uint32_t text, uint32_t font) 
 //
 // Every page of the menus loads its fonts again, and the letters are 3.5 ms of work on a PC: they are kept.
 extern "C" void bar_font_loaded(uint8_t* rdram, recomp_context* ctx) {
-    g_titles.prepare(bar_nx_option(kPortugueseOption) != 0);
+    g_titles.prepare(std::clamp(bar_nx_option(kTranslationOption), 0, kTranslations));
     const uint32_t font = (uint32_t)ctx->r2;
     enum { kCharacters = 0, kImages = 4, kSize = 9, kGlyphs = 0xC, kImage = 0x10, kMostImages = 40, kEntry = 16 };
     constexpr int kRow = 152, kPageBytes = 4096, kPageRows = kPageBytes / kRow;     // texture memory's size
@@ -989,7 +1019,7 @@ extern "C" void bar_font_loaded(uint8_t* rdram, recomp_context* ctx) {
     static std::vector<Kept> kept;
     const GameFont game(rdram, characters, old_glyphs);
     std::string glyphs;                                 // what they are made from
-    for (const char c : std::string("HxACEIOUaceiou")) {
+    for (const char c : std::string("HxACEIOUaceiouNn?!")) {
         const bar::accents::Glyph g = game.glyph((unsigned char)c);
         glyphs += (char)g.width;
         glyphs += (char)g.height;
@@ -1007,7 +1037,13 @@ extern "C" void bar_font_loaded(uint8_t* rdram, recomp_context* ctx) {
     struct Place { int page, x, y; };
     std::vector<Place> places;
     int page = 0, x = 0, y = 0, shelf = 0;
+    bool spanish = false;
     for (const auto& l : letters) {
+        if (l.spanish && !spanish) {        // pages of their own (bar_accents.cpp)
+            spanish = true;
+            page++;
+            x = y = shelf = 0;
+        }
         if (x + l.glyph.width > kRow) {
             x = 0;
             y += shelf + 1;

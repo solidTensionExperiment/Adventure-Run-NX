@@ -1,4 +1,4 @@
-// bar_accents.h - the letters with accents that Portuguese needs, made from the game's own fonts.
+// bar_accents.h - the letters with accents that Portuguese and Spanish need, made from the game's own fonts.
 #pragma once
 
 #include <cstdint>
@@ -22,6 +22,7 @@ struct Font {
 
 struct Letter {
     unsigned char code;     // Latin-1
+    bool spanish;           // one of those that came later, with Spanish: after all the others
     Glyph glyph;
 };
 

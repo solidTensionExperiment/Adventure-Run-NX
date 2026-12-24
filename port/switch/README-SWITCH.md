@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*; 1.1.4 has three *Custom* profiles, steering by gyro with a page of its own for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes; 1.1.5 has *Brightness* and *Contrast* for the game's picture, three strengths of anti-aliasing, *Medium* as handheld mode's first resolution and more sound kept ready; 1.1.6 mends the gaps in the music when the menus change in Portuguese; 1.1.7 has new tips while it loads, in German and French too; 1.1.8 looks for newer versions by itself and puts them in place when you say so, and has *Video* and *Graphics* first in the menus' Options. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`), not everything also on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*; 1.1.4 has three *Custom* profiles, steering by gyro with a page of its own for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes; 1.1.5 has *Brightness* and *Contrast* for the game's picture, three strengths of anti-aliasing, *Medium* as handheld mode's first resolution and more sound kept ready; 1.1.6 mends the gaps in the music when the menus change in Portuguese; 1.1.7 has new tips while it loads, in German and French too; 1.1.8 looks for newer versions by itself and puts them in place when you say so, and has *Video* and *Graphics* first in the menus' Options; 1.1.9 speaks Spanish and keeps German and French for the next start too. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`), not everything also on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -75,7 +75,7 @@ In the menus A selects, B goes back, and the left stick or the D-pad moves.
   All but Auto Overclock are kept **twice, for handheld mode and for the dock**. The page says which of the two it shows, and the port changes over by itself when the
   console goes into the dock or comes out. At first handheld mode has *Medium* and the dock *Very High*; both have 60 FPS, 16:9, *Medium* anti-aliasing and the HD
   textures on and the shaders off.
-* *Options > Language*, in the menus: English, German, French and **Portuguese (Brazil)**, which is the port's own. The voices and the words in the intro are English in every language.
+* *Options > Language*, in the menus: English, German, French, and **Portuguese (Brazil)** and **Spanish**, which are the port's own. The game starts in the one you chose last. The voices and the words in the intro are English in every language.
 * *Load State*, in the main menu after *Records*, and *Load State* and *Save State* in the pause menu of races and of Beetle Battle.
   After a championship race the game first asks *Save to Controller Pak?* (the N64's own save), then *Create a Save State?*.
 * *Options > Controls > More Options* in a race's pause menu: the controller (1 or 2, when both are connected), its **Profile**, **Rumble**, **Gyro** and **Gyro Settings**.
@@ -191,7 +191,8 @@ Changes to the file apply at the next start.
 | `update_check` | `1` | looks for a newer version on GitHub when the game starts, if the console is online; `0` = never |
 | `update_refused` | | written by the game: the version for which *Skip This Version* was chosen |
 | `portuguese` | `0` | `1` = Portuguese (Brazil) in place of English; *Options > Language* |
-| `game_language` | `0` | written by the game: the last language chosen besides Portuguese, for the tips at the start: `0` = English, `1` = German, `2` = French |
+| `spanish` | `0` | `1` = Spanish in place of English, unless `portuguese` is `1`; *Options > Language* |
+| `game_language` | `0` | the game's own language, *Options > Language*: `0` = English, `1` = German, `2` = French; Portuguese and Spanish need `0` |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: for each player and kind of controller, the profile, the buttons of the three Custom profiles and the gyro of each profile |
 | `draw_distance` | `150` | how far one sees, in percent of the original, 100 to 200; more costs speed. Wicked Woods stays at 150 at most |
 
@@ -211,7 +212,7 @@ fog needs it.
 ## HD textures
 
 `hd_textures.bin` (about 118 MB) in the game folder replaces the game's textures with 4x ones: tracks, cars, skies, menus,
-letters and HUD. One made for an older version works, but without 0.6.0's Battle page, 0.7.0's fences and 1.1.1's Portuguese letters and pictures, which are then
+letters and HUD. One made for an older version works, but without 0.6.0's Battle page, 0.7.0's fences 1.1.1's Portuguese letters and pictures and 1.1.9's Spanish ones, which are then
 drawn at the N64's size. It is made from your own ROM on a PC and must not be shared; `dist/` never contains it in a
 release. To make it you need Python 3 with numpy and Pillow, a GPU with Vulkan,
 [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) (`realesrgan-ncnn-vulkan`), and WSL or Linux for the

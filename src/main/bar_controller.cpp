@@ -1143,7 +1143,7 @@ extern "C" void bar_picture_loaded(uint8_t* rdram, uint32_t picture) {
             BattleParts parts;
             if (!n64_only) draw_battle(image, &parts, portuguese ? bar::portuguese::battle_words : nullptr);
             if (portuguese) bar::portuguese::battle(image, !n64_only);
-            write_picture(rdram, kBattleShape, pixels, image, !portuguese ? "battle" : n64_only ? "battleptn64" : "battlept");
+            write_picture(rdram, kBattleShape, pixels, image, !portuguese ? "battle" : bar::portuguese::spanish(rdram) ? (n64_only ? "battleesn64" : "battlees") : n64_only ? "battleptn64" : "battlept");
             if (!portuguese) dump_battle(parts);
         } else {
             std::fprintf(stderr, "[bar] a picture like the Battle page's, but not that: %08X\n", sum);

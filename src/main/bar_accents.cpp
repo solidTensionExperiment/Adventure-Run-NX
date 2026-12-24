@@ -1,4 +1,4 @@
-// bar_accents.cpp - the letters with accents that Portuguese needs, made from the game's own fonts.
+// bar_accents.cpp - the letters with accents that Portuguese and Spanish need, made from the game's own fonts.
 //
 // The fonts have some of them, for German and French, under codes of their own and not the same ones in every font. Here
 // every font gets the same set under its Latin-1 codes. A letter is the font's own; the accent over it is drawn with a
@@ -13,7 +13,7 @@ namespace {
     using bar::accents::Font;
     using bar::accents::Glyph;
 
-    enum Mark { kAcute, kGrave, kCircumflex, kTilde, kCedilla, kSmall };
+    enum Mark { kAcute, kGrave, kCircumflex, kTilde, kCedilla, kSmall, kTurned };
     struct Recipe { unsigned char code; char base; Mark mark; };
     constexpr Recipe kRecipes[] = {
         {0xC1, 'A', kAcute}, {0xC0, 'A', kGrave}, {0xC2, 'A', kCircumflex}, {0xC3, 'A', kTilde}, {0xC7, 'C', kCedilla},
@@ -21,7 +21,10 @@ namespace {
         {0xD5, 'O', kTilde}, {0xDA, 'U', kAcute},
         {0xE1, 'a', kAcute}, {0xE0, 'a', kGrave}, {0xE2, 'a', kCircumflex}, {0xE3, 'a', kTilde}, {0xE7, 'c', kCedilla},
         {0xE9, 'e', kAcute}, {0xEA, 'e', kCircumflex}, {0xED, 'i', kAcute}, {0xF3, 'o', kAcute}, {0xF4, 'o', kCircumflex},
-        {0xF5, 'o', kTilde}, {0xFA, 'u', kAcute}, {0xBA, 'o', kSmall}, {0xAA, 'a', kSmall}};
+        {0xF5, 'o', kTilde}, {0xFA, 'u', kAcute}, {0xBA, 'o', kSmall}, {0xAA, 'a', kSmall},
+        // Spanish has the rest from Portuguese. These come last: the pages of the others stay as they are, and with them their HD textures.
+        {0xD1, 'N', kTilde}, {0xF1, 'n', kTilde}, {0xBF, '?', kTurned}, {0xA1, '!', kTurned}};
+    constexpr unsigned char kFirstSpanish = 0xD1;
 
     // The first and last row with ink; false for none.
     bool rows(const Glyph& g, float ink, int& top, int& bottom) {
@@ -126,7 +129,9 @@ std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool s
     const bool small_letters = rows(font.glyph('x'), ink, x_top, x_bottom) && x_top > cap_top;
     const float pen = std::max(cap * 0.125f, 1.0f);
 
+    bool spanish = false;
     for (const Recipe& r : kRecipes) {
+        spanish = spanish || r.code == kFirstSpanish;
         if (between != nullptr) between();
         const bool lower = r.base >= 'a';
         Glyph base = font.glyph((unsigned char)r.base);
@@ -138,10 +143,18 @@ std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool s
         }
         if (base.width == 0 || !rows(base, ink, top, bottom)) continue;
 
+        if (r.mark == kTurned) {        // upside down, between the same rows
+            Glyph g{base.width, base.height, std::vector<float>(base.cover.size(), 0.0f)};
+            for (int y = top; y <= bottom; y++) {
+                for (int x = 0; x < g.width; x++) g.cover[(size_t)(y * g.width + x)] = base.at(g.width - 1 - x, top + bottom - y);
+            }
+            out.push_back({r.code, spanish, std::move(g)});
+            continue;
+        }
         if (r.mark == kSmall) {
             const float size = std::max(cap * 0.58f, 4.0f);
             const int width = std::max((int)std::lround((float)base.width * size / (float)(bottom - top + 1)), 4);
-            out.push_back({r.code, scaled(base, top, bottom, (float)cap_top, size, base.height, width)});
+            out.push_back({r.code, spanish, scaled(base, top, bottom, (float)cap_top, size, base.height, width)});
             continue;
         }
         if (r.mark == kCedilla) {
@@ -150,7 +163,7 @@ std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool s
             g.cover = base.cover;
             g.cover.resize((size_t)(g.width * g.height), 0.0f);
             draw(g, kCedilla, (float)g.width * 0.52f, from, from + high, pen, soft);
-            out.push_back({r.code, std::move(g)});
+            out.push_back({r.code, spanish, std::move(g)});
             continue;
         }
         // The dot of the i goes. The game's letters hang from row 0: what is above them is the accent's.
@@ -177,7 +190,7 @@ std::vector<bar::accents::Letter> bar::accents::letters(const Font& font, bool s
         const float middle = weight > 0 ? sum / weight : (float)width / 2;
         const float low = new_top - (new_top - wanted > 0.6f ? 0.6f : 0.15f), high = std::max(low - wanted, 0.0f);
         draw(g, r.mark, middle, high, low, pen, soft);
-        out.push_back({r.code, std::move(g)});
+        out.push_back({r.code, spanish, std::move(g)});
     }
     return out;
 }

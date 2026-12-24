@@ -159,7 +159,8 @@ void main() {
 const char* bar::nx::screen_filter_name(int filter) {
     static const char* const kNames[kScreenFilters] = {"Off", "PVM Monitor", "CRT TV", "Curved CRT", "Composite Video", "HD Vivid"};
     static const char* const kNomes[kScreenFilters] = {"Desligado", "Monitor PVM", "TV de Tubo", "TV Curva", "Composto", "HD Vibrante"};
-    return (portuguese_now() ? kNomes : kNames)[filter >= 0 && filter < kScreenFilters ? filter : 0];
+    static const char* const kNombres[kScreenFilters] = {"No", "Monitor PVM", "TV de Tubo", "TV Curva", "Compuesto", "HD Vibrante"};
+    return in_language(kNames, kNomes, kNombres)[filter >= 0 && filter < kScreenFilters ? filter : 0];
 }
 
 // FrameBufferList::renderBuffer (GLideN64 patch) is about to draw the finished picture: where to, 0 = the window. With a
