@@ -226,6 +226,48 @@ Result nvOpen(u32* fd, const char* path);
 Result nvClose(u32 fd);
 Result nvIoctl(u32 fd, u32 request, void* argp);
 
+// ---- What the updater uses (network_host.cpp) --------------------------------------------------------
+#define R_DESCRIPTION(res) (((res) >> 9) & 0x1FFF)
+#define MAKERESULT(module, description) ((((module) & 0x1FF)) | ((description) & 0x1FFF) << 9)
+typedef enum { NifmServiceType_User = 0 } NifmServiceType;
+typedef enum { NifmInternetConnectionType_WiFi = 1 } NifmInternetConnectionType;
+typedef enum { NifmInternetConnectionStatus_ConnectingUnknown1 = 0, NifmInternetConnectionStatus_Connected = 4 } NifmInternetConnectionStatus;
+Result nifmInitialize(NifmServiceType type);
+void nifmExit(void);
+Result nifmGetInternetConnectionStatus(NifmInternetConnectionType* type, u32* strength, NifmInternetConnectionStatus* status);
+
+typedef enum { SslVersion_TlsV12 = 1u << 5 } SslVersion;
+typedef enum { SslCertificateFormat_Pem = 1 } SslCertificateFormat;
+typedef enum { SslOptionType_DoNotCloseSocket = 0 } SslOptionType;
+typedef enum { SslVerifyOption_PeerCa = 1u << 0, SslVerifyOption_HostName = 1u << 1 } SslVerifyOption;
+typedef enum { SslIoMode_NonBlocking = 2 } SslIoMode;
+typedef struct { void* made; } SslContext;
+typedef struct { void* made; } SslConnection;
+Result sslInitialize(u32 num_sessions);
+void sslExit(void);
+Result sslCreateContext(SslContext* c, u32 version);
+void sslContextClose(SslContext* c);
+Result sslContextImportServerPki(SslContext* c, const void* buffer, u32 size, SslCertificateFormat format, u64* id);
+Result sslContextCreateConnection(SslContext* c, SslConnection* conn);
+void sslConnectionClose(SslConnection* c);
+Result sslConnectionSetOption(SslConnection* c, SslOptionType option, bool flag);
+int socketSslConnectionSetSocketDescriptor(SslConnection* c, int sockfd);
+Result sslConnectionSetHostName(SslConnection* c, const char* str, u32 size);
+Result sslConnectionSetVerifyOption(SslConnection* c, u32 option);
+Result sslConnectionSetIoMode(SslConnection* c, SslIoMode mode);
+Result sslConnectionDoHandshake(SslConnection* c, u32* out_size, u32* total_certs, void* buffer, u32 size);
+Result sslConnectionRead(SslConnection* c, void* buffer, u32 size, u32* out_size);
+Result sslConnectionWrite(SslConnection* c, const void* buffer, u32 size, u32* out_size);
+
+#define SHA256_HASH_SIZE 0x20
+typedef struct { u64 state[32]; } Sha256Context;
+void sha256ContextCreate(Sha256Context* out);
+void sha256ContextUpdate(Sha256Context* ctx, const void* src, size_t size);
+void sha256ContextGetHash(Sha256Context* ctx, void* dst);
+
+bool envHasNextLoad(void);
+Result envSetNextLoad(const char* path, const char* argv);
+
 #ifdef __cplusplus
 }
 #endif

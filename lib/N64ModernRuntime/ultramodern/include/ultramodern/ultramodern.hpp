@@ -46,6 +46,10 @@ void init_events(RDRAM_ARG renderer::WindowHandle window_handle);
 void init_timers(RDRAM_ARG1);
 #ifdef __SWITCH__
 void join_timers();
+#if defined(__SWITCH__)
+void end_game_threads();    // threads.cpp
+void end_if_ending();
+#endif
 #endif
 void init_thread_cleanup();
 

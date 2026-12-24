@@ -15,7 +15,7 @@ struct SDL_Window;
 
 namespace bar::nx {
 
-inline const char* const kPortVersion = "1.1.7";
+inline const char* const kPortVersion = "1.1.8";
 
 // Everything the port reads or writes on the SD card lives here: the ROM the user supplies, the
 // validated ROM copy librecomp keeps, Controller Pak files, logs, settings and the shader cache.
@@ -58,6 +58,8 @@ struct Settings {
     int cpu_boost = 1;
     // Handheld mode: 1 = the CPU's and the GPU's clocks follow the load (clocks_switch.cpp).
     int auto_clock = 1;
+    // 1 = look for a newer version of the port when the game starts (updater_switch.cpp).
+    int update_check = 1;
     int portuguese = 0;
     int game_language = 0;      // the last one chosen in the game, which forgets it: for the tips of the next start
     // GLideN64 bilinearMode: 1 = standard bilinear filtering, 0 = N64 3-point filtering.
@@ -95,6 +97,9 @@ bool auto_clock_now();
 void set_auto_clock(bool on);
 // Goes up with every change of what the picture costs.
 unsigned video_changes();
+// The version the player does not want to be asked about again, "" for none; a newer one is asked about (any thread).
+std::string update_refused();
+void refuse_update(const std::string& version);
 // A moment of vibration at the player's strength (input_switch.cpp, main thread).
 void rumble_test(int port);
 // Stops the vibration, and keeps it off until called with false (input_switch.cpp, main thread).
@@ -198,6 +203,16 @@ void input_stick(int port, int8_t* x, int8_t* y);
 // The port's menu asks for the end of the game; update_gfx does it.
 void input_request_exit();
 bool input_exit_requested();
+
+// The end of the program by way of the loader, which starts it again (restart_switch.cpp). begin: main thread, tells the runtime to stop;
+// recomp::start returns then. finish: closes what is still open and hands over; it only returns when that is not safe, and `leave` is
+// also called when stopping takes too long.
+void restart_begin(void (*leave)(const char* why));
+bool restarting();
+void restart_finish();
+// The window and its OpenGL context, when no other thread uses them any more (core_switch.cpp).
+void close_window();
+void log_close();
 
 // Audio (platform/audio_switch.cpp).
 bool audio_init();

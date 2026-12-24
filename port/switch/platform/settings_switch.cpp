@@ -65,6 +65,8 @@ namespace {
         {"rumble_2", &bar::nx::Settings::rumble_2, 0, 100, "The same for player 2"},
         {"rumble_3", &bar::nx::Settings::rumble_3, 0, 100, "The same for player 3"},
         {"rumble_4", &bar::nx::Settings::rumble_4, 0, 100, "The same for player 4"},
+        {"update_check", &bar::nx::Settings::update_check, 0, 1,
+         "1 = look for a newer version on GitHub when the game starts, if the console is online; nothing is downloaded without asking"},
         {"portuguese", &bar::nx::Settings::portuguese, 0, 1,
          "1 = Portuguese (Brazil) instead of English; also in Options, Language"},
         {"game_language", &bar::nx::Settings::game_language, 0, 2,
@@ -119,6 +121,8 @@ namespace {
 
     // "controls.<switch|n64>.<player>=<numbers in hex>": the profile, the three Custom maps and the gyro of each profile
     // (src/main/bar_controller.cpp). Until 1.1.3 there were ten numbers, with one map.
+    std::mutex g_refused_mutex;
+    std::string g_refused;      // "update_refused"
     std::mutex g_controls_mutex;
     std::map<std::string, std::string> g_controls;
     const std::string kControlsPrefix = "controls.";
@@ -163,6 +167,7 @@ namespace {
                 out << kModeNames[mode] << "." << key.name << "=" << g_settings.video[mode].*key.field << "\n";
             }
         }
+        out << "\n# The version that is not to be offered again\nupdate_refused=" << bar::nx::update_refused() << "\n";
         out << "\n# Any GLideN64 option over the port's value, one per line: gliden64.<Option>=<integer>\n";
         for (const auto& [name, value] : g_settings.gliden64) {
             out << "gliden64." << name << "=" << value << "\n";
@@ -229,6 +234,11 @@ void bar::nx::load_settings() {
             if (name == "wheel_angle" && !value.empty()) {      // 40 was the default before version 3
                 const int angle = std::atoi(value.c_str());
                 if (fileVersion >= 3 || angle != 40) g_wheel_angle = angle;
+                continue;
+            }
+            if (name == "update_refused") {
+                std::lock_guard lock{g_refused_mutex};
+                g_refused = value;
                 continue;
             }
             if (name == "wheel_invert") {
@@ -303,6 +313,19 @@ void bar::nx::load_settings() {
     for (const auto& [name, value] : g_settings.gliden64) {
         std::printf("[bar-nx] settings: gliden64.%s=%d\n", name.c_str(), value);
     }
+}
+
+std::string bar::nx::update_refused() {
+    std::lock_guard lock{g_refused_mutex};
+    return g_refused;
+}
+
+void bar::nx::refuse_update(const std::string& version) {
+    {
+        std::lock_guard lock{g_refused_mutex};
+        g_refused = version;
+    }
+    g_unsaved.store(true);
 }
 
 int bar::nx::rumble_now(int port) {

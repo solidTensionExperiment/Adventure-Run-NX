@@ -806,6 +806,38 @@ layer, `BAR_HOSTTEST_CAMERA="3;0.34:-0.13:5.1"` turns the game's race camera. `s
 Host runs of 2026-12-23: `tA`, `tB` all tips in both languages by RIGHT; `tC` A starts at once; `tD` starts by itself after 8 s; `tE` an N64 controller's stick and LEFT; `tF`
 (`BAR_HOSTTEST_TIPS_STAY_MS=27000`) the change by itself. **Not seen on a console**: how long the picture takes to unpack, and the 14 s of real loading over it.
 
+## Updates from GitHub (1.1.8)
+
+The user's wish of 2026-12-24: the game looks for a newer version by itself, asks before it downloads anything, never gets in the way and never touches a save.
+`platform/updater_switch.cpp` has the look, the download and the files, `https_switch.cpp` the connection, `restart_switch.cpp` the restart, `src/main/bar_menus.cpp` the page.
+
+* **A release** on GitHub has the tag `v<version>` and two files, `BeetleAdventureRacing.nro` and `update.txt` (version, size, SHA-256), both made by `scripts/make-update.py`. The port reads
+  `releases/latest/download/update.txt`, and the `.nro` from the release with that version. GitHub answers both with redirects to `*.githubusercontent.com`; no other host is followed.
+* **TLS is the console's** (libnx `ssl`), so nothing had to be linked. The authorities of GitHub's two hosts (seen on 2026-12-24: Sectigo and USERTrust, ISRG) and their likely successors are in
+  `update_roots.pem` and are added to the console's own list, *inferring* that the list of an old system lacks some. The certificate's date is not checked: consoles kept away from Nintendo's servers often have a
+  wrong clock. The certificate protects the way; `update.txt` comes the same way, so whoever can write to the GitHub repository can publish an update.
+* **Cost.** One thread at the lowest priority on the system's core, one request. It ends by itself: 30 s without a network, 10 s to connect, 15 s without a byte, 40 s in all.
+* **The files.** `.nro.new` is written, flushed, read back and compared (size, `NRO0`, SHA-256). Only then the old `.bak` goes, the program becomes `.bak` and `.new` the program. If the last move fails, the
+  program is moved back. The normal exit waits for the two moves. *Left open:* a power cut between them (milliseconds) leaves only `.bak`; the README says how to go back to it.
+* **The restart.** `envSetNextLoad` and a return to the loader, which maps the next program into this process with this heap. Until now the port always ended the process, because threads of the game never
+  return. Now `ultramodern::end_game_threads()` ends each of them at its next wait, with `pthread_exit` and not with an exception, which could not pass the recompiled C. `threads_switch.c` lists all threads, and
+  they are joined, detached ones too: libnx maps a thread's stack out of the heap until then. Before handing over, the heap is searched for pages that are still lent (`svcQueryMemory`). With a thread or a page left, or
+  after 12 s, the old exit is taken and the HOME menu comes.
+* **The page** opens from the main menu when it has been there for half a second. A save state cannot be put over it unnoticed: the page comes back, and only the page itself lets the game start again.
+
+Host runs of 2026-12-24, against `hosttest/update_server.py` (names `u_*`): 28 runs. Nothing on the screen and one line in bar.log for: no network, a network that comes 3 s late (then it is found), 404, a broken, endless or halting `update.txt`, a server that accepts and stays
+silent, redirects without end or to another host, the same version, an older one, a refused one, `update_check=0`. The page again for a version newer than the refused one. *The download failed*, with the program as it was and no `.new` left, for: a
+download that breaks off twice, one wrong byte, a wrong length, a web page instead of the file, a full card, a card that fails while it is written, a last move that fails (that one costs the old `.bak`). A download that breaks off once is made again.
+*Cancel* stops at once; one cut short by the end of the program is removed at the next start. `u_ok`: version 1 to 2 with 1 as `.bak` and the older `.bak` gone, 0 threads left, the loader called. `u_thread`, with a thread that does not end: the normal exit. In each of them the saves, the save states and `cheats.cfg` had the same MD5 afterwards.
+**What looking costs the game** (`p_off1`, `p_off2` with `update_check=0`, `p_silent1`, `p_silent2` with a server that never answers, one after the other on an otherwise idle PC): less than 10 ms of processor time for the thread in all (0 ticks in
+`/proc/<pid>/task/*/stat`), and the same 34 to 46 frames per second with it and without. The sound's queue ran empty for a moment in runs of both kinds (lines in bar.log: `p_off1` 2, `p_off2` 0,
+`p_silent1` 0, `p_silent2` 3; llvmpipe draws on the same cores), so for the sound this measurement cannot tell a difference.
+
+**Not tested on a console:** the `ssl` and `nifm` services, moving the files on a real card, and the restart; the host has 0 threads left at the end, but no driver that lends pages.
+
+**Options in the menus** has Video and Graphics before Audio now, as the pause has. The game's functions know the rows by number, so `kGameRow` translates: the drawing starts with the volumes at the first row's
+place, which is therefore moved for the call, and gets the rows' heights from `bar_menus_value()`.
+
 ## The tips in German and French (1.1.7)
 
 The user rewrote some tips in English and Portuguese and wanted them in the game's other languages too (2026-12-24).

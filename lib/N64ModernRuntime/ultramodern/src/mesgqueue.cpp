@@ -47,6 +47,9 @@ void ultramodern::drop_external_messages() {
 }
 
 void dequeue_external_messages(RDRAM_ARG1) {
+#if defined(__SWITCH__)
+    ultramodern::end_if_ending();
+#endif
     QueuedMessage to_send;
     std::vector<QueuedMessage> requeued_messages{};
     while (external_messages.try_dequeue(to_send)) {
@@ -62,6 +65,9 @@ void dequeue_external_messages(RDRAM_ARG1) {
 void ultramodern::wait_for_external_message(RDRAM_ARG1) {
     QueuedMessage to_send;
     external_messages.wait_dequeue(to_send);
+#if defined(__SWITCH__)
+    end_if_ending();
+#endif
     if (!do_send(PASS_RDRAM to_send.mq, to_send.mesg, to_send.jam, false) && to_send.requeue_if_blocked) {
         external_messages.enqueue(to_send);
     }
@@ -69,7 +75,11 @@ void ultramodern::wait_for_external_message(RDRAM_ARG1) {
 
 void ultramodern::wait_for_external_message_timed(RDRAM_ARG u32 millis) {
     QueuedMessage to_send;
-    if (external_messages.wait_dequeue_timed(to_send, std::chrono::milliseconds{millis})) {
+    const bool arrived = external_messages.wait_dequeue_timed(to_send, std::chrono::milliseconds{millis});
+#if defined(__SWITCH__)
+    end_if_ending();
+#endif
+    if (arrived) {
         if (!do_send(PASS_RDRAM to_send.mq, to_send.mesg, to_send.jam, false) && to_send.requeue_if_blocked) {
             external_messages.enqueue(to_send);
         }

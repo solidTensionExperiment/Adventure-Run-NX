@@ -9,7 +9,7 @@
 // 3. Core placement. libnx starts every thread on the process's default core (0). ultramodern names
 //    its threads, so they are placed by role:
 //      core 0: main thread (SDL event pump, input), SDL's audio thread, the RSP audio task thread
-//              and the preemption timer - all mostly asleep
+//              and the preemption timer - all mostly asleep - and the one that looks for an update
 //      core 1: the N64 game threads (only one runs at a time), VI and timer threads
 //      core 2: "Gfx Thread" (GLideN64 + all OpenGL work)
 //    Horizon does not time-slice between priorities on a core: a busy game thread (High) would
@@ -20,24 +20,99 @@
 //    lower number is more urgent (0x2C is libnx's main thread, 0x3B the default for new threads).
 //
 // Adapted from DK64Recomp-NX (https://github.com/Trinalord777/DK64Recomp-NX, GPL-3.0).
+#include <errno.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <switch.h>
 
 #define BAR_THREAD_STACK_SIZE (1024 * 1024)
 
+// 5. A list of the threads that nobody has joined. Before the loader puts another program into this process, all of them have to have
+//    ended and to be joined, the detached ones too: a libnx thread's stack is mapped out of the heap until then (restart_switch.cpp).
+typedef struct Started {
+    pthread_t thread;
+    void* (*start)(void*);
+    void* arg;
+    volatile bool ended;
+    struct Started* next;
+} Started;
+static Started* g_started = NULL;
+static Mutex g_started_lock;
+static __thread Started* g_own = NULL;
+
+static void* run_started(void* own) {
+    g_own = (Started*)own;
+    void* const result = g_own->start(g_own->arg);
+    g_own->ended = true;
+    return result;
+}
+
+// Ends the calling thread where it is, without unwinding (ultramodern/src/threads.cpp).
+void __attribute__((noreturn)) bar_nx_exit_thread(void) {
+    if (g_own != NULL) g_own->ended = true;
+    pthread_exit(NULL);
+    __builtin_unreachable();
+}
+
+int __real_pthread_join(pthread_t thread, void** result);
+int __wrap_pthread_join(pthread_t thread, void** result) {
+    const int rc = __real_pthread_join(thread, result);
+    mutexLock(&g_started_lock);
+    for (Started** at = &g_started; rc == 0 && *at != NULL; at = &(*at)->next) {
+        if ((*at)->thread != thread) continue;
+        Started* const gone = *at;
+        *at = gone->next;
+        free(gone);
+        break;
+    }
+    mutexUnlock(&g_started_lock);
+    return rc;
+}
+
+int bar_nx_join_threads(int ms) {
+    for (;; ms -= 10) {
+        int running = 0;
+        Started* ended = NULL;
+        mutexLock(&g_started_lock);
+        for (Started* s = g_started; s != NULL; s = s->next) {
+            if (!s->ended) running++;
+            else ended = s;
+        }
+        const pthread_t thread = ended != NULL ? ended->thread : NULL;
+        mutexUnlock(&g_started_lock);
+        if (ended != NULL) {
+            if (__wrap_pthread_join(thread, NULL) != 0) return running + 1;
+            continue;
+        }
+        if (running == 0 || ms <= 0) return running;
+        svcSleepThread(10000000);
+    }
+}
+
 int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg);
 
 int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg) {
-    if (attr != NULL) {
-        return __real_pthread_create(thread, attr, start, arg);
-    }
+    Started* const own = (Started*)calloc(1, sizeof(Started));
+    if (own == NULL) return ENOMEM;
+    own->start = start;
+    own->arg = arg;
     pthread_attr_t sized;
-    pthread_attr_init(&sized);
-    pthread_attr_setstacksize(&sized, BAR_THREAD_STACK_SIZE);
-    int result = __real_pthread_create(thread, &sized, start, arg);
-    pthread_attr_destroy(&sized);
+    if (attr == NULL) {
+        pthread_attr_init(&sized);
+        pthread_attr_setstacksize(&sized, BAR_THREAD_STACK_SIZE);
+    }
+    mutexLock(&g_started_lock);
+    const int result = __real_pthread_create(&own->thread, attr != NULL ? attr : &sized, run_started, own);
+    if (result == 0) {
+        *thread = own->thread;
+        own->next = g_started;
+        g_started = own;
+    }
+    mutexUnlock(&g_started_lock);
+    if (result != 0) free(own);
+    if (attr == NULL) pthread_attr_destroy(&sized);
     return result;
 }
 
@@ -57,7 +132,7 @@ static int core_for(const char* name) {
     if (strcmp(name, "Gfx Thread") == 0) {
         return GFX_CORE;
     }
-    if (strcmp(name, "SP Task Thread") == 0 || strcmp(name, "BAR Preempt") == 0) {
+    if (strcmp(name, "SP Task Thread") == 0 || strcmp(name, "BAR Preempt") == 0 || strcmp(name, "BAR Update") == 0) {
         return SYSTEM_CORE;
     }
     static const char* const game_side[] = {"VI Thread", "Timer Thread", "Game"};

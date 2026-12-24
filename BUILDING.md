@@ -58,3 +58,13 @@ The ROM, the ELF, `RecompiledFuncs/`, `hd_textures.bin` or anything else made fr
 
 It is not in this repository: see
 [beetle-adventure-racing-recomp](https://github.com/danielgomesvieira2000/beetle-adventure-racing-recomp).
+
+## 5. A release that the consoles find
+
+From 1.1.8 on the game looks at this repository's latest release. For a new version:
+
+1. Raise the version in `port/switch/platform/platform.h` (`kPortVersion`) and `port/switch/CMakeLists.txt` (`nx_generate_nacp`), both the same, three numbers, and build.
+2. `python scripts/make-update.py dist/switch/BeetleAdventureRacing/BeetleAdventureRacing.nro <folder>` writes the two files of the release into the folder.
+3. Make a release with the tag `v<version>`, for example `v1.1.9`, attach both files under the names they have, and publish it as the latest release.
+
+The consoles compare the numbers: only a higher version than their own is offered. `update.txt` has the size and the SHA-256 of the `.nro`; a file that does not match is not installed.

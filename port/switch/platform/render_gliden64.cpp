@@ -17,6 +17,8 @@
 #include <memory>
 
 #define M64P_PLUGIN_PROTOTYPES 1
+#include <SDL.h>
+
 #include "m64p_common.h"
 #include "m64p_plugin.h"
 
@@ -408,6 +410,10 @@ namespace {
         }
 
         void shutdown() override {
+            if (bar::nx::restarting()) {     // all of it goes with the context, which the main thread closes
+                SDL_GL_MakeCurrent(bar::nx::window, nullptr);
+                opened = false;
+            }
             if (opened) {
                 RomClosed();
                 PluginShutdown();

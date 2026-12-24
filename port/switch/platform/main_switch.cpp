@@ -42,6 +42,7 @@
 #include "main/bar_input.hpp"
 
 #include "platform.h"
+#include "updater.h"
 
 // nvdrv tracks every GPU allocation (mesa makes one per texture) in transfer memory that libnx sizes
 // at 8 MiB by default. DK64Recomp-NX measured GL_OUT_OF_MEMORY near 5,000 live textures with that;
@@ -140,6 +141,7 @@ namespace {
     // function its applet cleanup registers; __nx_applet_exit_mode = 1 extends it to a .nro.
     [[noreturn]] void exit_process(const char* why) {
         std::printf("[bar-nx] exiting: %s (%llu ms)\n", why, ms_since_boot());
+        bar::nx::update_settle();
         bar::nx::rumble_silence(true);
         bar::input::mempak_flush_all();
         bar::nx::audio_shutdown();
@@ -322,6 +324,15 @@ namespace {
             bar::input::mempak_flush_all();
             bar::nx::settings_poll();
         }
+        // An update is in place; the page in the menus says so for a moment.
+        static uint64_t placed_ms = 0;
+        if (bar::nx::update_wants_restart() && !bar::nx::restarting()) {
+            if (placed_ms == 0) placed_ms = now_ms;
+            if (now_ms - placed_ms >= 1500) {
+                bar::nx::rumble_silence(true);
+                bar::nx::restart_begin([](const char* why) { exit_process(why); });
+            }
+        }
     }
 
     void queue_samples(int16_t* samples, size_t sample_count) {
@@ -423,8 +434,6 @@ void bar::nx::mark_vi_ticked() {
 }
 
 int main(int argc, char** argv) {
-    (void)argc;
-    (void)argv;
     // Before init_logging(): without a ROM the notice is drawn by libnx's console, which reads stdout.
     // With one it stays up while everything below loads, and only the game's start waits for its button.
     bar::nx::load_language();
@@ -472,6 +481,7 @@ int main(int argc, char** argv) {
     }
     step("ROM ready");
 
+    bar::nx::update_look(argc > 0 ? argv[0] : nullptr);
     bar::nx::clocks_start();
     appletHook(&g_applet_hook, on_applet_hook, nullptr);
     std::printf("[bar-nx] operation mode: %s\n",
@@ -551,5 +561,6 @@ int main(int argc, char** argv) {
 
     step("recomp::start");
     recomp::start(config);
+    if (bar::nx::restarting()) bar::nx::restart_finish();
     exit_process("recomp::start returned");
 }

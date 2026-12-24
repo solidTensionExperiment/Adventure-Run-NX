@@ -1050,6 +1050,9 @@ void recomp::start(const recomp::Configuration& cfg) {
 
     graphics_shutdown_ready.signal();
 
+#ifdef __SWITCH__
+    ultramodern::end_game_threads();
+#endif
     game_thread.join();
 #ifdef __SWITCH__
     ultramodern::join_timers(); // Stop before event teardown and freeing RDRAM.
@@ -1063,6 +1066,7 @@ void recomp::start(const recomp::Configuration& cfg) {
 #if defined(__SWITCH__)
     std::free(rdram);
     free_failed = false;
+    mod_context.reset();        // it has a thread of its own
 #elif defined(_WIN32)
     // VirtualFree returns zero on failure.
     free_failed = (VirtualFree(rdram, 0, MEM_RELEASE) == 0);

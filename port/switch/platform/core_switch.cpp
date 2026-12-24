@@ -81,6 +81,13 @@ bool bar::nx::make_gl_context() {
     return true;
 }
 
+void bar::nx::close_window() {
+    if (gl_context != nullptr) SDL_GL_DeleteContext(gl_context);
+    gl_context = nullptr;
+    if (window != nullptr) SDL_DestroyWindow(window);
+    window = nullptr;
+}
+
 extern "C" {
 
 m64p_error nx_ConfigOpenSection(const char* name, m64p_handle* handle) {

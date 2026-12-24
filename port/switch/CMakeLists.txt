@@ -113,6 +113,8 @@ target_compile_options(GLideN64 PRIVATE -Wno-narrowing $<$<COMPILE_LANGUAGE:CXX>
 # The picture behind "Loading" is part of the program.
 set_source_files_properties(platform/loading_tips.cpp PROPERTIES
     COMPILE_DEFINITIONS "BAR_LOADING_ART=\"${CMAKE_CURRENT_SOURCE_DIR}/loading_art.png\"" OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/loading_art.png)
+set_source_files_properties(platform/https_switch.cpp PROPERTIES
+    COMPILE_DEFINITIONS "BAR_UPDATE_ROOTS=\"${CMAKE_CURRENT_SOURCE_DIR}/platform/update_roots.pem\"" OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/platform/update_roots.pem)
 add_executable(BeetleAdventureRacing
     # Shared with the PC build: game hooks, overlay registration, the audio microcode.
     ${ROOT}/src/game/config.cpp
@@ -152,6 +154,9 @@ add_executable(BeetleAdventureRacing
     platform/sysclk_client.cpp
     platform/settings_switch.cpp
     platform/log_switch.cpp
+    platform/updater_switch.cpp
+    platform/https_switch.cpp
+    platform/restart_switch.cpp
     platform/ultramodern_switch.cpp
     platform/threads_switch.c
     platform/mman_switch.c
@@ -169,7 +174,7 @@ target_include_directories(BeetleAdventureRacing PRIVATE
 )
 target_compile_options(BeetleAdventureRacing PRIVATE -fno-strict-aliasing -fms-extensions)
 # libnx gives std::thread a 128 KiB stack and cannot detach threads: see platform/threads_switch.c.
-target_link_options(BeetleAdventureRacing PRIVATE -Wl,--wrap=pthread_create,--wrap=pthread_detach)
+target_link_options(BeetleAdventureRacing PRIVATE -Wl,--wrap=pthread_create,--wrap=pthread_detach,--wrap=pthread_join)
 # The recompiled code and the runtime call into each other in both directions; CMake only
 # predefines RESCAN groups for desktop platforms.
 set(CMAKE_CXX_LINK_GROUP_USING_RESCAN "LINKER:--start-group" "LINKER:--end-group")
@@ -192,7 +197,7 @@ nx_generate_nacp(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/BeetleAdventureRacing.nacp
     NAME "Adventure Run NX"
     AUTHOR "beetle-adventure-racing-recomp"
-    VERSION "1.1.7"
+    VERSION "1.1.8"
 )
 nx_create_nro(BeetleAdventureRacing_nro
     TARGET BeetleAdventureRacing

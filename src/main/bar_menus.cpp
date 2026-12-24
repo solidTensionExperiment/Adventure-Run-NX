@@ -1,8 +1,9 @@
 // bar_menus.cpp - the Switch build's options and save states inside the game's own menus.
 //
-//   Main menu       Load State, after Records
+//   Main menu       Load State, after Records; Update, a page that opens by itself when there is a newer version
+//                   (port/switch/platform/updater_switch.cpp)
 //   Language        Portuguese, the fourth: English for the game, and bar_portuguese.cpp translates what it writes
-//   Options         "Video" with More Options, before Graphics: Resolution, Frame Rate, Screen, Anti-Aliasing, HD Graphics
+//   Options         "Video" with More Options, the first row; then Graphics, Audio, Setup: Resolution, Frame Rate, Screen, Anti-Aliasing, HD Graphics
 //                   Pack, Shaders, Auto Overclock. They are kept twice, for handheld mode and for the dock (settings_switch.cpp)
 //   Controller      Gyro: the steering by tilting of a player's profile (bar_controller.cpp, bar_gyro.h), when Y switches it on
 //   Pause           Load State and Save State after Restart; Options also in a Beetle Battle
@@ -53,6 +54,11 @@ extern "C" {
     void bar_nx_slots_wanted();
     void bar_nx_slot_start(int save, int slot);
     int bar_nx_slot_result();
+    int bar_nx_update_state();              // updater_switch.cpp
+    int bar_nx_update_percent();
+    int bar_nx_update_megabytes();          // of the whole program
+    void bar_nx_update_version(char* text, int size);
+    void bar_nx_update_answer(int answer);
 
     void func_selection_00402E34(uint8_t* rdram, recomp_context* ctx);   // leaves the page
     void func_selection_00402E98(uint8_t* rdram, recomp_context* ctx);   // goes to the page a0
@@ -92,7 +98,7 @@ namespace {
     constexpr int kSelNode = 0x21D1C, kSelTable = 0x20F18, kSelMenus = 0x21B90, kSelNext = 0x21D28, kSelGo = 0x21CDC, kSelFade = 0x21CE0;
     constexpr int kMainNode = 0x1F808, kMainList = 0x1F7FC, kMainItems = 0x1F794, kMainPos = 0x1F7F8;
     constexpr int kOptionsNode = 0x1F904, kOptionsList = 0x1F8F8, kOptionsItems = 0x1F82C;
-    constexpr int kLanguageList = 0x202D8, kLanguageItems = 0x20298, kLanguageItem = 7;     // the page's; the row of Options
+    constexpr int kLanguageList = 0x202D8, kLanguageItems = 0x20298, kLanguageItem = 7;     // the page's; its row among the game's in Options
     constexpr int kHeadingRows = 0x21488;               // s32[3]: the rows of Audio, Graphics and Setup
     constexpr int kControllerNode = 0x1F94C, kCurrentPort = 0x20DF0, kSelLatch = 0x21CF0;     // the controller screen; s16: whose
     constexpr int kBackground = 0x20DF8;                // s16: the sprite of the page's picture
@@ -124,7 +130,8 @@ namespace {
     constexpr uint32_t kAskRows = kStep + 4, kPauseAsk = kAskRows + 2 * kItemSize, kPauseAfter = kPauseAsk + kPageSize,
                        kAsked = kPauseAfter + kPageSize;
     constexpr uint32_t kGyroItems = kAsked + 4, kControlsItems = kGyroItems + 8 * kItemSize, kMenuGyro = kControlsItems + 5 * kItemSize,
-                       kPauseControls = kMenuGyro + kPageSize, kPauseGyro = kPauseControls + kPageSize, kEnd = kPauseGyro + kPageSize;
+                       kPauseControls = kMenuGyro + kPageSize, kPauseGyro = kPauseControls + kPageSize;
+    constexpr uint32_t kUpdateItems = kPauseGyro + kPageSize, kMenuUpdate = kUpdateItems + 3 * kItemSize, kEnd = kMenuUpdate + kPageSize;
     constexpr uint32_t kMark = kMemory + 0x9F8, kMarkValue = 0x42413132;    // the lists are those of version 1.1.1
     static_assert(kEnd <= kMark);
     // Not in save states: always the same, or made again. The addresses of the native functions are in saved tables,
@@ -164,7 +171,10 @@ namespace {
         kwLeftStick, kwSetCentre, kwRestore,
         kwHelpGyro, kwHelpSensitivity, kwHelpDeadZone, kwHelpResponse, kwHelpDirection, kwHelpStick, kwHelpCentre, kwHelpRestore,
         kwCentreSet, kwRestored, kwNoSensor,
-        kwBrightness, kwContrast, kwAaLow, kwAaMedium, kwAaHigh, kWords
+        kwBrightness, kwContrast, kwAaLow, kwAaMedium, kwAaHigh,
+        kwUpdateNow, kwNotThisTime, kwNeverThis, kwCancel, kwTryAgain,
+        kwUpdateThere, kwUpdateRestart1, kwUpdateRestart2, kwDownloading, kwInstalling, kwRestarting, kwUpdateFailed, kwUpdateNoRoom, kwUpdateSame,
+        kWords
     };
     const char* const kWord[kWords][3] = {
         {"Load State", "Stand laden", "Charger"},
@@ -261,6 +271,20 @@ namespace {
         {"Low ", "Niedrig", "Faible"},
         {"Medium ", "Mittel", "Moyen"},
         {"High ", "Hoch", "Fort"},
+        {"Update Now", "Jetzt aktualisieren", "Mettre \xE0 jour"},
+        {"Not Now", "Nicht jetzt", "Plus tard"},
+        {"Skip This Version", "Diese Version auslassen", "Ignorer cette version"},
+        {"Cancel", "Abbrechen", "Annuler"},
+        {"Try Again", "Nochmal versuchen", "R)essayer"},
+        {"A new version is available", "Eine neue Version ist da", "Une nouvelle version est disponible"},
+        {"The game will restart", "Das Spiel startet neu,", "Le jeu red)marrera"},
+        {"when the update is done", "sobald alles fertig ist", "une fois la mise \xE0 jour termin)e"},
+        {"Downloading...", "Wird geladen...", "T)l)chargement..."},
+        {"Installing...", "Wird installiert...", "Installation..."},
+        {"Restarting...", "Neustart...", "Red)marrage..."},
+        {"The download failed", "Download fehlgeschlagen", "Le t)l)chargement a )chou)"},
+        {"The SD card is full", "Die SD-Karte ist voll", "La carte SD est pleine"},
+        {"Your game has not changed", "Dein Spiel ist unver@ndert", "Votre jeu n'a pas chang)"},
     };
     uint32_t g_word[kWords][3];
     uint32_t g_text = 0;        // where a string made on the spot goes
@@ -810,7 +834,7 @@ namespace {
     enum Native { knSelAction, knSelDraw, knSelUpdate, knSelEnter, knSelExit, knPauseAction, knPauseDraw, knPauseSlots, knPauseUpdate,
                   knPausePage, knPauseOptions, knSelLanguage, knSelLanguageRow,
                   knPauseSaving, knPausePaks, knPausePaksDraw, kNatives,
-                  knOpenGyro = kNatives, kAllNatives };         // called by its address, and in no table
+                  knOpenGyro = kNatives, knOpenUpdate, kAllNatives };         // called by its address, and in no table
     // Which entry of its table each has, and what the game had there.
     struct Place { bool paused; int index, original; };
     constexpr Place kPlace[kNatives] = {{false, 3, 0x2F80}, {false, 7, 0x319C}, {false, 10, 0x3284}, {false, 13, 0x38E0}, {false, 14, 0x3AC8},
@@ -897,7 +921,11 @@ namespace {
         for (int i = 0; i < kGyroRows; i++) put_item(rdram, kGyroItems, i, i < kCentreRow ? 1 : 0, action, g_word[kGyroNames[i]]);
     }
 
-    constexpr int kMoreRow = 4;         // in the menus' Options: after Speech, Effects, Music and Sound
+    // Options in the menus: Video, Graphics, Audio, Setup. The game has Speech, Effects, Music, Sound, Display, Map, Speed, Language,
+    // Controller and Cheats, in this order, and its functions know them by these numbers.
+    enum { kMoreRow, kMenuDisplayRow, kMenuMapRow, kMenuSpeedRow, kMenuSpeechRow, kMenuSoundRow = kMenuSpeechRow + 3, kMenuLanguageRow, kMenuControllerRow,
+           kMenuCheatsRow, kMenuRows };
+    constexpr int kGameRow[kMenuRows] = {-1, 4, 5, 6, 0, 1, 2, 3, 7, 8, 9};
     constexpr int kMainRow = 5;         // after One Player, Two Player, Beetle Battle, Options and Records
 
     // Also into a save state that has been put back: an older version's pages have fewer rows.
@@ -911,17 +939,28 @@ namespace {
         put_page(rdram, {kMenuLoad, kMoreItems, sel(kMainNode), 0, 1, 0, 0, update, draw, enter, exit});
         put_page(rdram, {kMenuGyro, kGyroItems, sel(kControllerNode), kGyroRows, 1, 70, 170, update, draw, enter, exit});
         MEM_W(kSpacing, at(kMenuGyro)) = 3;     // the slide is not as high as the pause's box
+        for (int i = 0; i < 3; i++) put_item(rdram, kUpdateItems, i, 0, action, g_word[kwUpdateNow + i]);
+        put_page(rdram, {kMenuUpdate, kUpdateItems, sel(kMainNode), 3, 0, 160, 100, update, draw, enter, exit});
+    }
+
+    // The rows of Options, from the module's own. `cheats`: whether that row is shown.
+    void put_option_rows(uint8_t* rdram, int cheats) {
+        for (int row = 0; row < kMenuRows; row++) {
+            if (kGameRow[row] >= 0) copy_item(rdram, kMenuItems, row, sel(kOptionsItems), kGameRow[row]);
+        }
+        put_item(rdram, kMenuItems, kMoreRow, 0, kPlace[knSelAction].index, g_word[kwMoreOptions]);
+        MEM_H(kMenuLanguageRow * kItemSize + kAction, at(kMenuItems)) = (int16_t)kPlace[knSelLanguageRow].index;
+        MEM_H(kMenuCheatsRow * kItemSize + kEnabled, at(kMenuItems)) = (int16_t)cheats;
+        set_list(rdram, sel(kOptionsList), kMenuRows, kMenuItems);
+        MEM_W(0, at(sel(kHeadingRows))) = kMenuSpeechRow;       // Audio, Graphics and Setup go with their rows
+        MEM_W(4, at(sel(kHeadingRows))) = kMenuDisplayRow;
+        MEM_W(8, at(sel(kHeadingRows))) = kMenuLanguageRow;
     }
 
     void install_menu(uint8_t* rdram) {
         put_words(rdram);
         if (as_expected(rdram, sel(kOptionsList), 10, sel(kOptionsItems), "options")) {
-            for (int row = 0; row < 10; row++) copy_item(rdram, kMenuItems, row < kMoreRow ? row : row + 1, sel(kOptionsItems), row);
-            put_item(rdram, kMenuItems, kMoreRow, 0, kPlace[knSelAction].index, g_word[kwMoreOptions]);
-            MEM_H((kLanguageItem + 1) * kItemSize + kAction, at(kMenuItems)) = (int16_t)kPlace[knSelLanguageRow].index;
-            set_list(rdram, sel(kOptionsList), 11, kMenuItems);
-            MEM_W(4, at(sel(kHeadingRows))) = 5;        // Graphics and Setup go down with their rows
-            MEM_W(8, at(sel(kHeadingRows))) = 9;
+            put_option_rows(rdram, MEM_H(kGameRow[kMenuCheatsRow] * kItemSize + kEnabled, at(sel(kOptionsItems))));
         }
         if (as_expected(rdram, sel(kMainList), 5, sel(kMainItems), "main menu")) {
             for (int row = 0; row < 5; row++) copy_item(rdram, kMainMenuItems, row, sel(kMainItems), row);
@@ -1089,7 +1128,7 @@ namespace {
     // Both have the picture behind Options, which its functions load and free.
     void sel_enter(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, false);
-        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro) return original(rdram, ctx, knSelEnter);
+        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro && node != kMenuUpdate) return original(rdram, ctx, knSelEnter);
         const Game game{rdram, ctx};
         for (const int id : kTitlePictures) game.call(uvLoadFile, kUVTX, id);
         g_ready = false;
@@ -1098,16 +1137,18 @@ namespace {
     }
     void sel_exit(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, false);
-        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro) return original(rdram, ctx, knSelExit);
+        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro && node != kMenuUpdate) return original(rdram, ctx, knSelExit);
         const Game game{rdram, ctx};
         for (const int id : kTitlePictures) game.call(uvUnloadFile, kUVTX, id);
         g_ready = false;
         game.call(func_selection_00408304);
     }
 
+    void draw_update(const Page& page);
+
     void sel_draw(uint8_t* rdram, recomp_context* ctx) {
         const uint32_t node = current(rdram, false);
-        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro) return original(rdram, ctx, knSelDraw);
+        if (node != kMenuMore && node != kMenuLoad && node != kMenuGyro && node != kMenuUpdate) return original(rdram, ctx, knSelDraw);
         const Page page = menu_page(rdram, ctx);
         page.exported(kGfxState, 0x50);
         page.exported(kGfxState, 0xC, 0x800000);
@@ -1116,8 +1157,91 @@ namespace {
         page.exported(kGfxState, 0x54);
         if (node == kMenuMore) more_draw(page, node, 160, false);
         else if (node == kMenuGyro) gyro_draw(page, node, false);
+        else if (node == kMenuUpdate) draw_update(page);
         else draw_slots(page, 56, 193);
         page.exported(kFont, 0x28);
+    }
+
+    // ---- A newer version ----------------------------------------------------------------------------
+    enum UpdateState { kNoUpdate, kUpdateThere, kUpdateLoading, kUpdatePlacing, kUpdatePlaced, kUpdateFailed, kUpdateNoRoom };     // updater_switch.cpp
+    enum UpdateAnswer { kYes = 0, kStop = 1, kNotNow = 2, kNever = 3, kSaid = 4 };
+    int g_update_shown = -1;                // the state that the page's rows are for
+
+    // The rows go with the state: a question, a download that can be stopped, or nothing to choose.
+    void set_update_rows(uint8_t* rdram, int state) {
+        if (state == g_update_shown) return;
+        g_update_shown = state;
+        const bool failed = state == kUpdateFailed || state == kUpdateNoRoom;
+        const int rows = state == kUpdateThere ? 3 : failed ? 2 : state == kUpdateLoading ? 1 : 0;
+        const Word words[3] = {state == kUpdateThere ? kwUpdateNow : failed ? kwTryAgain : kwCancel, kwNotThisTime, kwNeverThis};
+        for (int i = 0; i < 3; i++) put_item(rdram, kUpdateItems, i, 0, kPlace[knSelAction].index, g_word[words[i]]);
+        const gpr list = at(list_of(rdram, kMenuUpdate));
+        MEM_H(kCount, list) = (int16_t)rows;
+        MEM_H(kSelected, list) = 0;
+        MEM_H(2, at((uint32_t)MEM_W(kPos, at(kMenuUpdate)))) = (int16_t)(state == kUpdateThere ? 96 : failed ? 104 : 88);
+    }
+
+    void draw_update(const Page& page) {
+        uint8_t* const rdram = page.rdram;
+        const int lang = language(rdram), state = bar_nx_update_state();
+        set_update_rows(rdram, state);
+        char version[24] = "";
+        bar_nx_update_version(version, sizeof(version));
+        page.box(48, 178, 272, 48, {0, 0, 0}, 0x90);
+        const auto line = [&](int y, Colour c, Word word) { page.centred(160, y, 1, c, g_word[word][lang]); };
+        if (state == kUpdateThere) {
+            line(158, kHeading, kwUpdateThere);
+            put_string(rdram, g_text, version);
+            page.centred(160, 142, 1, kChosen, g_text);
+            line(126, kNormal, kwUpdateRestart1);
+            line(114, kNormal, kwUpdateRestart2);
+        } else if (state == kUpdateLoading) {
+            const int percent = bar_nx_update_percent();
+            line(150, kHeading, kwDownloading);
+            page.font(1);
+            put_string(rdram, g_text, (std::to_string(percent * bar_nx_update_megabytes() / 100) + " / " + std::to_string(bar_nx_update_megabytes()) + " MB").c_str());
+            page.exported(kGfxState, 0x50);
+            page.exported(kGfxState, 0xC, 0x800000);
+            page.exported(kGfxState, 0x10, 0xBE7C0000u);
+            page.call(func_selection_004116E0, (percent + 5) / 10, 10, 134, 128);
+            page.exported(kGfxState, 0x54);
+            page.centred(160, 108, 1, kChosen, g_text);
+        } else if (state == kUpdateFailed || state == kUpdateNoRoom) {
+            line(150, kHeading, state == kUpdateNoRoom ? kwUpdateNoRoom : kwUpdateFailed);
+            line(132, kNormal, kwUpdateSame);
+        } else {
+            line(130, kHeading, state == kUpdatePlacing ? kwInstalling : kwRestarting);
+            if (state == kUpdatePlaced) bar_nx_update_answer(kSaid);
+        }
+    }
+
+    void menu_back(uint8_t* rdram);
+
+    // A and B, for any state of it.
+    void update_update(const Page& page) {
+        uint8_t* const rdram = page.rdram;
+        const int state = bar_nx_update_state();
+        set_update_rows(rdram, state);
+        const uint32_t latch = sel(kSelLatch), list = list_of(rdram, kMenuUpdate);
+        if (state == kNoUpdate) return menu_back(rdram);        // answered, stopped, or a save state from this page
+        if (state == kUpdatePlacing || state == kUpdatePlaced) return;
+        page.exported(page.menus, 0x4, latch, 0, list);
+        enum { kB = 7, kA = 8 };
+        const int key = page.exported(page.menus, 0x8, 0, list), row = MEM_H(kSelected, at(list));
+        const auto once = [&](int button, int byte) {
+            const bool down = key == button, before = MEM_BU(byte, at(latch)) != 0;
+            MEM_B(byte, at(latch)) = down ? 1 : 0;
+            return down && !before;
+        };
+        const bool back = once(kB, 1), accept = once(kA, 0);
+        if (!back && !accept) return;
+        if (state == kUpdateLoading) bar_nx_update_answer(kStop);
+        else bar_nx_update_answer(back || row == 1 ? kNotNow : row == 2 ? kNever : kYes);
+    }
+
+    void open_update(uint8_t* rdram, recomp_context* ctx) {
+        g_update_shown = -1;
+        go_to(Game{rdram, ctx}, kMenuUpdate);
     }
 
     void menu_back(uint8_t* rdram) {        // as func_selection_00401FB0 does it
@@ -1156,6 +1280,7 @@ namespace {
         const uint32_t node = current(rdram, false);
         const Page page = menu_page(rdram, ctx);
         if (node == kMenuGyro) return gyro_update(page);
+        if (node == kMenuUpdate) return update_update(page);
         if (node != kMenuLoad) return original(rdram, ctx, knSelUpdate);
         bool accept = false;
         if (update_slots(page, false, accept)) {
@@ -1554,7 +1679,7 @@ namespace {
     void put_native(uint8_t* rdram, bool paused) {
         constexpr recomp_func_t* kFunctions[kAllNatives] = {sel_action, sel_draw, sel_update, sel_enter, sel_exit, pause_action, pause_draw,
                                                          pause_slots, pause_update, pause_page_draw, pause_options, sel_language, sel_language_row,
-                                                         pause_saving, pause_paks, pause_paks_draw, open_gyro};
+                                                         pause_saving, pause_paks, pause_paks_draw, open_gyro, open_update};
         for (int i = 0; i < kAllNatives; i++) {
             const uint32_t address = kNative + (uint32_t)i * 4;
             recomp::overlays::add_loaded_function((int32_t)address, kFunctions[i]);
@@ -1565,7 +1690,7 @@ namespace {
     }
 
     // ---- Options in the menus: the values ---------------------------------------------------------
-    int g_selected = -1, g_cheats_row = 0;
+    int g_selected = -1, g_cheats_row = 0, g_first_row = 0, g_row_height = 0;
 
     bool has_row(uint8_t* rdram) { return (uint32_t)MEM_W(kItems, at(sel(kOptionsList))) == kMenuItems; }
 
@@ -1655,13 +1780,17 @@ extern "C" void bar_menus_state_loaded(uint8_t* rdram) {
     put_words(rdram);
     if (menu_in_memory(rdram)) {
         if (!ours) {
-            constexpr int kCheats = 9 * kItemSize + kEnabled;
+            constexpr int kCheats = 9 * kItemSize + kEnabled;       // rows as in 1.0
             if (MEM_H(kCount, at(sel(kOptionsList))) == 11) {
                 MEM_H(kCheats, at(sel(kOptionsItems))) = MEM_H(kCheats + kItemSize, at((uint32_t)MEM_W(kItems, at(sel(kOptionsList)))));
             }
             set_list(rdram, sel(kOptionsList), 10, sel(kOptionsItems));
             install_menu(rdram);
         } else {
+            // Until 1.1.7 More Options was the fifth row.
+            const gpr list = at(sel(kOptionsList));
+            if (MEM_W(4, at(sel(kHeadingRows))) != kMenuDisplayRow) MEM_H(kSelected, list) = 0;
+            put_option_rows(rdram, MEM_H(kMenuCheatsRow * kItemSize + kEnabled, at(kMenuItems)));
             put_menu_pages(rdram);
             put_native(rdram, false);
         }
@@ -1710,6 +1839,10 @@ extern "C" int bar_menus_title(uint8_t* rdram, recomp_context* ctx) {
         bar::portuguese::draw_title(rdram, ctx, "GYRO");
         return 1;
     }
+    if (node == kMenuUpdate) {
+        bar::portuguese::draw_title(rdram, ctx, bar::portuguese::chosen(rdram) ? "ATUALIZA\xC7\xC3O" : language(rdram) == 2 ? "MISE \xC0 JOUR" : "UPDATE");
+        return 1;
+    }
     if (bar::portuguese::title(rdram, ctx, node == kMenuLoad ? "CARREGAR JOGO" : node == kMenuMore ? "MAIS OP\xC7\xD5""ES" : nullptr)) return 1;
     if (node == kMenuLoad) draw_title({rdram, ctx}, kLoadTitle, sizeof(kLoadTitle) / sizeof(*kLoadTitle), 0x2D);
     else if (node == kMenuMore) draw_title({rdram, ctx}, kMoreTitle, sizeof(kMoreTitle) / sizeof(*kMoreTitle), 0x2B);
@@ -1725,11 +1858,11 @@ extern "C" void bar_menus_open_gyro(uint8_t* rdram, int port) {
     MEM_W(0, at(sel(kSelFade))) = 0;
 }
 
-// func_selection_004078D4 opens the options page and shows the last row, Cheats, by its number (9).
+// func_selection_004078D4 opens the options page and shows the last row, Cheats, by its number (9): that is Controller's now.
 extern "C" void bar_menus_open(uint8_t* rdram, int done) {
     if (!has_row(rdram)) return;
     const gpr items = at(kMenuItems);
-    constexpr int kHiddenAs = 9 * kItemSize + kEnabled, kCheats = 10 * kItemSize + kEnabled;
+    constexpr int kHiddenAs = 9 * kItemSize + kEnabled, kCheats = kMenuCheatsRow * kItemSize + kEnabled;
     if (done == 0) {
         g_cheats_row = MEM_H(kHiddenAs, items);
         MEM_H(kHiddenAs, items) = 0x55;
@@ -1750,13 +1883,23 @@ extern "C" void bar_menus_draw(uint8_t* rdram, recomp_context* ctx, int done) {
         g_selected = -1;
         if (!has_row(rdram)) return;
         g_selected = MEM_H(kSelected, list);
-        if (g_selected == kMoreRow) MEM_H(kSelected, list) = 100;
-        else if (g_selected > kMoreRow) MEM_H(kSelected, list) = (int16_t)(g_selected - 1);
+        const int game_row = g_selected >= 0 && g_selected < kMenuRows ? kGameRow[g_selected] : -1;
+        MEM_H(kSelected, list) = (int16_t)(game_row >= 0 ? game_row : 100);
+        // It starts with the bars of Speech, Effects and Music at the first row's place, and puts the headings by it too.
+        const Page page = menu_page(rdram, ctx);
+        page.font(1);
+        g_row_height = page.height() + 4;
+        const gpr pos = at((uint32_t)MEM_W(kPos, at(sel(kOptionsNode))));
+        g_first_row = MEM_H(2, pos);
+        MEM_H(2, pos) = (int16_t)(g_first_row - kMenuSpeechRow * g_row_height);
+        for (int i = 0; i < 3; i++) MEM_W(i * 4, at(sel(kHeadingRows))) = MEM_W(i * 4, at(sel(kHeadingRows))) - kMenuSpeechRow;
     } else if (g_selected >= 0) {
         MEM_H(kSelected, list) = (int16_t)g_selected;
         // The heading of the new row, as the function draws the other three.
         const Page page = menu_page(rdram, ctx);
         const gpr pos = at((uint32_t)MEM_W(kPos, at(sel(kOptionsNode))));
+        MEM_H(2, pos) = (int16_t)g_first_row;
+        for (int i = 0; i < 3; i++) MEM_W(i * 4, at(sel(kHeadingRows))) = MEM_W(i * 4, at(sel(kHeadingRows))) + kMenuSpeechRow;
         const uint32_t text = g_word[kwVideo][language(rdram)];
         page.font(0xB);
         const int width = page.width(text);
@@ -1766,19 +1909,36 @@ extern "C" void bar_menus_draw(uint8_t* rdram, recomp_context* ctx, int done) {
     }
 }
 
-// The same function, where it has just greyed Map out by its number while Display is off: that is the row after it now.
+// The same function, where it has just greyed Map out by its number while Display is off: that is Effects' now.
 extern "C" void bar_menus_flags(uint8_t* rdram) {
     if (has_row(rdram)) {
         constexpr int kSet = 5 * kItemSize + kEnabled;
         const gpr items = at(kMenuItems);
-        MEM_H(kSet + kItemSize, items) = MEM_H(kSet, items);
+        MEM_H(kMenuMapRow * kItemSize + kEnabled, items) = MEM_H(kSet, items);
         MEM_H(kSet, items) = 1;
     }
 }
 
-// The same function, after each value from Sound (0) on, with the height of the next one: the new row has none.
+// The same function, after each value: Sound (0), Display, Map, Speed (3), then Language and Controller. The height of the next one.
 extern "C" int bar_menus_value(uint8_t* rdram, int index, int y, int row_height) {
-    return index == 0 && has_row(rdram) ? y - row_height : y;
+    if (!has_row(rdram)) return y;
+    if (index == 0) return g_first_row - kMenuDisplayRow * row_height;
+    return index == 3 ? g_first_row - kMenuLanguageRow * row_height : y;
+}
+
+// Between two of the game's frames (bar_portuguese.cpp). When a newer version has been found and the main menu has been there
+// for a moment, with nothing chosen yet, the page about it opens. So it does when a save state has been loaded over the page and a download
+// goes on, or is done: the game only starts again from that page.
+extern "C" void bar_menus_frame(uint8_t* rdram) {
+    static int frames = 0;
+    const bool idle = bar_nx_update_state() != kNoUpdate && MEM_W(0xA4, at(kSettings)) == 14 && menu_in_memory(rdram) &&
+                      current(rdram, false) == sel(kMainNode) && MEM_W(0, at(sel(kSelGo))) == 0;
+    frames = idle ? frames + 1 : 0;
+    if (frames < 30) return;
+    frames = 0;
+    MEM_W(0, at(sel(kSelNext))) = (int32_t)(kNative + knOpenUpdate * 4);
+    MEM_W(0, at(sel(kSelGo))) = 1;
+    MEM_W(0, at(sel(kSelFade))) = 0;
 }
 
 #else
@@ -1792,5 +1952,6 @@ extern "C" void bar_menus_open(uint8_t*, int) {}
 extern "C" void bar_menus_draw(uint8_t*, recomp_context*, int) {}
 extern "C" void bar_menus_flags(uint8_t*) {}
 extern "C" int bar_menus_value(uint8_t*, int, int y, int) { return y; }
+extern "C" void bar_menus_frame(uint8_t*) {}
 
 #endif

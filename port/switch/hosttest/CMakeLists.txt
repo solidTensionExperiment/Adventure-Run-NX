@@ -95,6 +95,8 @@ target_compile_options(GLideN64 PRIVATE -Wno-narrowing $<$<COMPILE_LANGUAGE:CXX>
 
 set_source_files_properties(${PORT}/platform/loading_tips.cpp PROPERTIES
     COMPILE_DEFINITIONS "BAR_LOADING_ART=\"${PORT}/loading_art.png\"" OBJECT_DEPENDS ${PORT}/loading_art.png)
+set_source_files_properties(${PORT}/platform/https_switch.cpp PROPERTIES
+    COMPILE_DEFINITIONS "BAR_UPDATE_ROOTS=\"${PORT}/platform/update_roots.pem\"" OBJECT_DEPENDS ${PORT}/platform/update_roots.pem)
 add_executable(bar_hosttest
     ${ROOT}/src/game/config.cpp
     ${ROOT}/src/main/os_unimpl_stubs.cpp
@@ -131,7 +133,11 @@ add_executable(bar_hosttest
     ${PORT}/platform/clocks_switch.cpp
     ${PORT}/platform/settings_switch.cpp
     ${PORT}/platform/log_switch.cpp
+    ${PORT}/platform/updater_switch.cpp
+    ${PORT}/platform/https_switch.cpp
+    ${PORT}/platform/restart_switch.cpp
     libnx_host.cpp
+    network_host.cpp
     rom_textures.cpp
     sdl_egl.cpp
 )

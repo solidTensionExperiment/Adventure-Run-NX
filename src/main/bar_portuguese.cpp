@@ -555,7 +555,7 @@ namespace {
     constexpr const char* kTitles[16] = {
         "MENU PRINCIPAL", "PISTAS", "ARENAS", "ADVERS\xC1RIOS", "CARROS", "CARROS", "C\xC2MBIO", "CIRCUITOS", "DIFICULDADE", "RECORDES",
         "TIPO DE CORRIDA", "ADVERS\xC1RIOS", "OP\xC7\xD5""ES", "CONTROLE", nullptr, "SEU NOME"};
-    constexpr const char* kPortTitles[] = {"CARREGAR JOGO", "MAIS OP\xC7\xD5""ES"};       // bar_menus.cpp's
+    constexpr const char* kPortTitles[] = {"CARREGAR JOGO", "MAIS OP\xC7\xD5""ES", "ATUALIZA\xC7\xC3O"};       // bar_menus.cpp's
     constexpr const char* kGyroTitle = "GYRO";                                          // in every language
 
     struct Title { int width = 0; std::vector<uint32_t> pixels; };      // two pixels in each, as in the game's memory
@@ -884,7 +884,9 @@ bool bar::portuguese::chosen(uint8_t* rdram) { return on(rdram); }
 
 // Between two of the game's frames: its own language, when it changes, goes to settings.ini, where the tips of the next start
 // find it. The game itself does not save it and starts in English.
+extern "C" void bar_menus_frame(uint8_t* rdram);         // bar_menus.cpp
 extern "C" void bar_language_frame(uint8_t* rdram) {
+    bar_menus_frame(rdram);
     static int last = 0;
     const int now = MEM_W(0, at(kLanguage));
     if (now == last || now < 0 || now > 2) return;

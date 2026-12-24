@@ -78,6 +78,18 @@ void bar::nx::log_flush() {
     move_to_file(false);
 }
 
+// The last lines, and then the file: the next start of the program renames it.
+void bar::nx::log_close() {
+    std::fflush(nullptr);
+    std::lock_guard<std::mutex> lock(g_file_lock);
+    move_to_file(true);
+    if (g_file >= 0) {
+        fsync(g_file);
+        close(g_file);
+    }
+    g_file = -1;
+}
+
 // platform/crash_switch.c: the thread that crashed may hold either lock.
 extern "C" void bar_nx_log_crash(void) {
     g_wait = true;

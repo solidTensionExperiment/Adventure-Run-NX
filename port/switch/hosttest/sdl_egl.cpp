@@ -168,7 +168,12 @@ extern "C" {
 int SDL_Init(Uint32 flags) { g_initialized |= flags; return 0; }
 int SDL_InitSubSystem(Uint32 flags) { g_initialized |= flags; return 0; }
 Uint32 SDL_WasInit(Uint32 flags) { return g_initialized & flags; }
-void SDL_Quit(void) { g_initialized = 0; }
+void SDL_Quit(void) {
+    g_initialized = 0;
+    if (g_display != EGL_NO_DISPLAY) eglTerminate(g_display);
+    g_display = EGL_NO_DISPLAY;
+}
+void SDL_DestroyWindow(SDL_Window*) {}
 const char* SDL_GetError(void) { return g_error.c_str(); }
 
 Uint64 SDL_GetTicks64(void) {

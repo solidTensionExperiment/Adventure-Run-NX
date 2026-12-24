@@ -17,7 +17,7 @@ textures in video memory. 0.5.9 knows Nintendo's N64 controller, has a menu of i
 buttons, and mends the texts with several players and the cars in Mount Mayhem's haze. 0.6.0 has the name Adventure Run NX, sets up
 all four controllers, gives Beetle Battle the gas and brake of a race, makes the N64 controller vibrate and mends the picture behind the
 port's menu. 0.6.1 hides the sun's glare behind hills and in caves, closes the thin lines of sky in rock walls, shows Beetle Battle in 16:9, drops the Rumble Pak
-text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*; 1.1.4 has three *Custom* profiles, steering by gyro with a page of its own for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes; 1.1.5 has *Brightness* and *Contrast* for the game's picture, three strengths of anti-aliasing, *Medium* as handheld mode's first resolution and more sound kept ready; 1.1.6 mends the gaps in the music when the menus change in Portuguese; 1.1.7 has new tips while it loads, in German and French too. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`), not everything also on a console. `PORT-NOTES.md` has the history.
+text after a championship's save and brings the shaders that made Inferno Isle's first lap stop; 0.7.0 adds save states, five screen shaders and the version in the port's menu, and mends fences and trees of the HD textures at a distance. 1.0 adds 4:3 to that menu, has *HD Vivid* among the shaders and mends the loading of a Beetle Battle's state after a restart. 1.1 puts the port's options, the rumble and the save states into the game's own menus and takes the screen shaders out for now; 1.1.1 adds Portuguese, Auto Overclock and the shaders as a beta; 1.1.2 shows a picture of the game with tips while it loads; 1.1.3 shows the legs of the curve signs from afar, offers a save state after a championship race, skips the empty Rumble Pak page, mends a flash in the menus with a shader on and has *PVM Monitor* in place of *Scanlines*; 1.1.4 has three *Custom* profiles, steering by gyro with a page of its own for every profile, a page for the controls in the pause menu, 30, 45 or 60 frames per second, separate video options for the dock and handheld mode, and texts that stay inside their boxes; 1.1.5 has *Brightness* and *Contrast* for the game's picture, three strengths of anti-aliasing, *Medium* as handheld mode's first resolution and more sound kept ready; 1.1.6 mends the gaps in the music when the menus change in Portuguese; 1.1.7 has new tips while it loads, in German and French too; 1.1.8 looks for newer versions by itself and puts them in place when you say so, and has *Video* and *Graphics* first in the menus' Options. 1.1 and later were checked on a Linux PC running the same code (`hosttest/README.md`), not everything also on a console. `PORT-NOTES.md` has the history.
 
 ## What you need
 
@@ -151,6 +151,21 @@ the N64 controller) switches it on or off, and the screen shows which it is.
 Handheld mode and the first controller both drive player 1. Controllers 2 to 4 are players 2 to 4.
 HOME → *Close* also quits cleanly. Quitting returns to the HOME menu, not to hbmenu.
 
+## Updates
+
+From 1.1.8 on, when the console is connected to the internet, the game asks GitHub once per start whether there is a newer version. It does so in the background, and says nothing when there is none, when
+there is no connection or when something goes wrong. When there is one, a page opens in the main menu:
+
+* **Update Now** downloads it (about 17 MB; *Cancel* stops), checks it and puts it in place. Then the game starts again by itself. If the console does not manage that, it goes to the HOME menu, and the
+  new version is there at the next start.
+* **Not Now** (or B): the page comes back at the next start.
+* **Skip This Version**: the page does not come back for this version, only for the one after it.
+
+Nothing is downloaded before you choose *Update Now*. The version before stays beside the new one as `BeetleAdventureRacing.nro.bak`, only the last one. To go back to it, delete `BeetleAdventureRacing.nro` and take `.bak`
+off the other's name. Saves, save states, settings and HD textures are not touched. `update_check=0` in `settings.ini` switches all of it off.
+
+What GitHub gets to know is what any web site does: the console's internet address and the name of the file. The port sends nothing else.
+
 ## Settings
 
 `settings.ini` in the game folder is written at every start with all keys and their meaning.
@@ -173,6 +188,8 @@ Changes to the file apply at the next start.
 | `handheld.contrast`, `docked.contrast` | `5` | *More Options > Contrast*, the same |
 | `handheld.hd_textures`, `docked.hd_textures` | `1` | uses the HD textures in `hd_textures.bin` when it is there (see below); also *More Options > HD Graphics Pack* |
 | `handheld.shader`, `docked.shader` | `0` | *More Options > Shaders*, beta: `1` = PVM Monitor (Scanlines until 1.1.2), `2` = CRT TV, `3` = Curved CRT, `4` = Composite Video, `5` = HD Vivid |
+| `update_check` | `1` | looks for a newer version on GitHub when the game starts, if the console is online; `0` = never |
+| `update_refused` | | written by the game: the version for which *Skip This Version* was chosen |
 | `portuguese` | `0` | `1` = Portuguese (Brazil) in place of English; *Options > Language* |
 | `game_language` | `0` | written by the game: the last language chosen besides Portuguese, for the tips at the start: `0` = English, `1` = German, `2` = French |
 | `controls.switch.1`, `controls.n64.1` ... | | written by the game: for each player and kind of controller, the profile, the buttons of the three Custom profiles and the gyro of each profile |
@@ -213,6 +230,8 @@ It takes about 120 MB of memory: start the game from a title (hold R while openi
 | File | |
 |---|---|
 | `BeetleAdventureRacing.nro` | the program |
+| `BeetleAdventureRacing.nro.bak` | the version before the last update |
+| `BeetleAdventureRacing.nro.new` | an update that is still being downloaded; one that was broken off is removed at the next start |
 | your ROM, `bar.n64.us.z64` | the ROM and the port's validated copy |
 | `mempak_p0.pak` | the save: BAR saves only to a Controller Pak. Same format as the PC port's file, so saves can be copied either way |
 | `settings.ini` | the settings above |

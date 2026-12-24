@@ -3,6 +3,7 @@
 #include <cassert>
 #include <string>
 #include <mutex>
+#include <atomic>
 #include <vector>
 
 #include "ultramodern/ultra64.h"
@@ -176,8 +177,23 @@ void ultramodern::set_native_thread_name(const std::string& name) {
 void ultramodern::set_native_thread_priority(ThreadPriority pri) {}
 #endif
 
+#if defined(__SWITCH__)
+// The program is about to be replaced by another in the same process (port/switch/platform/restart_switch.cpp), so the game's
+// threads have to end wherever they are. They do at the next thing they ask of the system. Without an exception: it would have to pass
+// through the recompiled C code.
+static std::atomic<bool> ending{false};
+extern "C" [[noreturn]] void bar_nx_exit_thread();
+
+void ultramodern::end_if_ending() {
+    if (ending.load(std::memory_order_relaxed) && thread_self != NULLPTR) bar_nx_exit_thread();
+}
+#endif
+
 void wait_for_resumed(RDRAM_ARG UltraThreadContext* thread_context) {
     thread_context->running.wait();
+#if defined(__SWITCH__)
+    ultramodern::end_if_ending();
+#endif
     if (thread_context->moved) {    // a save state was loaded: this thread may be at another address
         thread_self = thread_context->self;
     }
@@ -229,6 +245,15 @@ static void forget_thread(UltraThreadContext* context) {
     std::lock_guard lock{threads_mutex};
     std::erase(threads_now, context);
 }
+
+#if defined(__SWITCH__)
+void ultramodern::end_game_threads() {
+    ending.store(true);
+    std::lock_guard lock{threads_mutex};
+    for (UltraThreadContext* context : threads_now) context->running.signal();
+    enqueue_external_message(NULLPTR, 0, false, false);     // for the one that waits for a message
+}
+#endif
 
 std::vector<UltraThreadContext*> ultramodern::live_threads(RDRAM_ARG1) {
     std::vector<UltraThreadContext*> threads;

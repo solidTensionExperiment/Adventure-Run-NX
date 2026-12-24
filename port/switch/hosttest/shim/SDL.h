@@ -24,6 +24,7 @@ int SDL_Init(Uint32 flags);
 int SDL_InitSubSystem(Uint32 flags);
 Uint32 SDL_WasInit(Uint32 flags);
 void SDL_Quit(void);
+void SDL_DestroyWindow(SDL_Window* window);
 const char* SDL_GetError(void);
 Uint64 SDL_GetTicks64(void);
 

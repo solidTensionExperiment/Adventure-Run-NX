@@ -708,6 +708,13 @@ renderer reads. It is suppressed when `BAR_AUTOPLAY`, `BAR_SHOTS` or `BAR_SHOT_B
 scripted run is watched in a window, and a fresh config directory is exactly the state those runs
 start from, so without the check every scripted run on a clean profile would take over the display.
 
+## Ending the game's threads (Switch)
+
+On the PC a process ends with its threads wherever they are. The Switch build can also hand its process to another program (after an update, `port/switch/platform/restart_switch.cpp`), and then none may
+be left. `ultramodern::end_game_threads()` (`threads.cpp`) sets a flag and wakes every thread of the game; each ends at its next `wait_for_resumed`, wait for an outside message or
+`dequeue_external_messages`. It ends with `pthread_exit`, not with an exception, because the frames above it are recompiled C. `recomp::start` calls it after `ultramodern::quit()`, before it joins the
+rest. Nothing of this is compiled for the PC.
+
 ## SDL event ownership
 
 **recompinput must be the sole `SDL_PollEvent` caller.** A second loop in the host races it and each
